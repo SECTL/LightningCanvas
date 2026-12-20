@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace lc::core {
 namespace {
@@ -74,6 +75,35 @@ void CanvasController::handlePointerCancel(const PointerEvent&) {
     cancelAllPointers();
 }
 
+void CanvasController::beginTouchFrame() {
+    if (touchFrameDepth_ == 0) {
+        touchGestureUpdatePending_ = false;
+        touchFrameTime_ = 0.0;
+    }
+    ++touchFrameDepth_;
+}
+
+void CanvasController::endTouchFrame() {
+    if (touchFrameDepth_ <= 0) {
+        return;
+    }
+    --touchFrameDepth_;
+    if (touchFrameDepth_ > 0) {
+        return;
+    }
+    flushDeferredTouchGesture();
+}
+
+void CanvasController::flushDeferredTouchGesture() {
+    if (!touchGestureUpdatePending_) {
+        return;
+    }
+    touchGestureUpdatePending_ = false;
+    if (gestureActive_) {
+        updateTwoFingerGesture(touchFrameTime_);
+    }
+}
+
 void CanvasController::cancelAllPointers() {
     gestureActive_ = false;
     pendingInertiaValid_ = false;
@@ -82,6 +112,7 @@ void CanvasController::cancelAllPointers() {
     strokeStartSeconds_.clear();
     inertiaSuppressedPointers_.clear();
     blockSingleTouchDrawing_ = false;
+    touchGestureUpdatePending_ = false;
     inertia_.stop();
 
     if (tileScaleDirty_) {
@@ -130,9 +161,17 @@ void CanvasController::finishStroke(PointerId pointerId) {
     document_.addStroke(std::move(stroke));
 }
 
-void CanvasController::cancelActiveStrokes() {
-    activeStrokes_.clear();
-    strokeStartSeconds_.clear();
+void CanvasController::finishActiveStrokes() {
+    // 先把正在写的每一指笔迹都正常提交，再进入双指手势。
+    // 第二根手指可能只是袖子/手掌蹭到，不能因此丢掉已经写下的内容。
+    std::vector<PointerId> activeIds;
+    activeIds.reserve(activeStrokes_.size());
+    for (const auto& entry : activeStrokes_) {
+        activeIds.push_back(entry.first);
+    }
+    for (PointerId pointerId : activeIds) {
+        finishStroke(pointerId);
+    }
 }
 
 Point CanvasController::makePoint(const PointerEvent& event, double strokeStartSeconds) const {
@@ -178,7 +217,12 @@ void CanvasController::handleTouchMove(const PointerEvent& event) {
     touch->second = event.position;
     if (gestureActive_) {
         if (event.id == gesturePointers_[0] || event.id == gesturePointers_[1]) {
-            updateTwoFingerGesture(event.timeSeconds);
+            if (touchFrameDepth_ > 0) {
+                touchGestureUpdatePending_ = true;
+                touchFrameTime_ = std::max(touchFrameTime_, event.timeSeconds);
+            } else {
+                updateTwoFingerGesture(event.timeSeconds);
+            }
         }
         return;
     }
@@ -187,6 +231,8 @@ void CanvasController::handleTouchMove(const PointerEvent& event) {
 }
 
 void CanvasController::handleTouchUp(const PointerEvent& event) {
+    // 若同一帧里还有未应用的手指移动，先更新一次双指手势，再处理抬起。
+    flushDeferredTouchGesture();
     touchPositions_.erase(event.id);
     inertiaSuppressedPointers_.erase(event.id);
 
@@ -228,11 +274,19 @@ void CanvasController::beginTwoFingerGesture(double timeSeconds) {
     const PointerId secondId = first->first;
     const Vec2 secondPosition = first->second;
 
-    // 两指落下时若单指已经开始画，取消这段未完成的笔迹，避免误留墨点。
-    cancelActiveStrokes();
+    // 第二根手指落下时先把正在写的笔迹压平提交，绝不取消；
+    // 然后才进入双指手势。
+    finishActiveStrokes();
 
     gesturePointers_ = {firstId, secondId};
-    twoFinger_.begin(firstPosition, secondPosition, timeSeconds);
+    touchGestureUpdatePending_ = false;
+    // 阶段 1 只有笔工具：双指滑动使用竖直锁定策略。
+    // 以后的“调整工具”应传 PanConstraint::Free，不启用这个锁定。
+    twoFinger_.begin(
+        firstPosition,
+        secondPosition,
+        timeSeconds,
+        TwoFingerGesture::PanConstraint::SnapVerticalWithin10Degrees);
     gestureActive_ = true;
     blockSingleTouchDrawing_ = true;
     pendingInertiaValid_ = false;
@@ -262,6 +316,7 @@ void CanvasController::endTwoFingerGesture(double timeSeconds) {
         return;
     }
 
+    flushDeferredTouchGesture();
     const Vec2 releaseVelocity = twoFinger_.end(timeSeconds);
     gestureActive_ = false;
 

@@ -17,10 +17,12 @@ constexpr std::array<Entry, 2> kEntries{{
     {Key::CanvasHint,
      "左键书写 · 右键/中键拖动平移（松手后惯性滑动）\n"
      "滚轮缩放 · Shift+滚轮旋转 · R 复位视角\n"
-     "触屏：单指书写，双指平移 / 缩放 / 旋转",
+     "触屏：单指书写，双指平移 / 缩放 / 旋转\n"
+     "双指近竖直滑动（±10°）会锁定为上下滑动",
      "Left drag: draw · Right/middle drag: pan (flings on release)\n"
      "Wheel: zoom · Shift+wheel: rotate · R: reset view\n"
-     "Touch: one finger draws, two fingers pan / pinch-zoom / rotate"},
+     "Touch: one finger draws, two fingers pan / pinch-zoom / rotate\n"
+     "Near-vertical two-finger pans (±10°) lock to up/down"},
 }};
 
 } // namespace

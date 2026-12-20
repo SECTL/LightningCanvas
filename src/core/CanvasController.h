@@ -19,7 +19,9 @@ namespace lc::core {
 
 // 白板交互状态机（纯 C++）：
 // - 单指 / 鼠标 / 笔：画当前笔迹（activeStrokes: pointerId -> ActiveStroke）；
-// - 双指：平移 + 缩放 + 旋转，松手后平移惯性；
+// - 第二根手指按下：先提交当前笔迹（绝不取消），再进入双指手势；
+// - 双指：平移 + 缩放 + 旋转；笔工具下的近竖直双指平移锁定竖直；
+// - 松手后平移惯性；近竖直锁定的手势，惯性也只沿竖直方向；
 // - 任何按下都会立即停止正在进行的惯性；
 // - 缩放过程中改用矢量重绘，手势结束后统一把 tile 标脏并按新分辨率重建。
 class CanvasController {
@@ -39,6 +41,13 @@ public:
     void handlePointerUp(const PointerEvent& event);
     void handlePointerCancel(const PointerEvent& event);
     void cancelAllPointers();
+
+    // Qt 的一次 QTouchEvent 可能同时带有多根手指的位置变化。
+    // 调用方可以先 beginTouchFrame()，依次投递本帧的所有指针事件，
+    // 再 endTouchFrame()：双指手势只按本帧最终位置更新一次，避免把同一帧
+    // 拆成多次中间缩放 / 旋转。
+    void beginTouchFrame();
+    void endTouchFrame();
 
     // 给鼠标 / 滚轮等调试输入使用；触摸双指由 handlePointer* 内部处理。
     void panBy(const Vec2& screenDelta);
@@ -62,11 +71,12 @@ private:
     void beginStroke(const PointerEvent& event);
     void appendPoint(const PointerEvent& event);
     void finishStroke(PointerId pointerId);
-    void cancelActiveStrokes();
+    void finishActiveStrokes();
 
     void handleTouchDown(const PointerEvent& event);
     void handleTouchMove(const PointerEvent& event);
     void handleTouchUp(const PointerEvent& event);
+    void flushDeferredTouchGesture();
     void beginTwoFingerGesture(double timeSeconds);
     void updateTwoFingerGesture(double timeSeconds);
     void endTwoFingerGesture(double timeSeconds);
@@ -88,6 +98,9 @@ private:
     std::array<PointerId, 2> gesturePointers_{0, 0};
     bool gestureActive_ = false;
     bool blockSingleTouchDrawing_ = false;
+    int touchFrameDepth_ = 0;
+    bool touchGestureUpdatePending_ = false;
+    double touchFrameTime_ = 0.0;
 
     // 某根手指按下时恰好在停止惯性，因此这一下只负责“按住”，不产生笔迹。
     std::unordered_set<PointerId> inertiaSuppressedPointers_;

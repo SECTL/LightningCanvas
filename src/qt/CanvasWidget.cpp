@@ -87,6 +87,7 @@ bool CanvasWidget::event(QEvent* event) {
 
 void CanvasWidget::handleTouchEvent(QTouchEvent* event) {
     const double time = nowSeconds();
+    controller_.beginTouchFrame();
 
     for (const QEventPoint& point : event->points()) {
         if (point.id() < 0) {
@@ -119,6 +120,7 @@ void CanvasWidget::handleTouchEvent(QTouchEvent* event) {
         }
     }
 
+    controller_.endTouchFrame();
     syncInertiaTimer();
     update();
     event->accept();

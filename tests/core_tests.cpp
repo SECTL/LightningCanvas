@@ -286,6 +286,89 @@ void testTwoFingerGesture() {
     CHECK(!flick.active());
 }
 
+void testTwoFingerGestureVerticalSnap() {
+    const auto snap = TwoFingerGesture::PanConstraint::SnapVerticalWithin10Degrees;
+
+    // 位移不足 8 像素时不判定方向，先攒着；超过阈值后一次补上，且只保留竖直分量。
+    Viewport pendingViewport;
+    pendingViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture pending;
+    pending.begin({100.0, 100.0}, {200.0, 100.0}, 0.0, snap);
+    TwoFingerGesture::UpdateResult result =
+        pending.update({102.0, 105.0}, {202.0, 105.0}, pendingViewport, 0.016);
+    CHECK(!result.panChanged);
+    CHECK(nearVec(pendingViewport.transform().translation(), {}));
+
+    result = pending.update({103.0, 130.0}, {203.0, 130.0}, pendingViewport, 0.032);
+    CHECK(result.panChanged);
+    CHECK(nearVec(pendingViewport.transform().translation(), {0.0, 30.0}));
+
+    // 锁定后即使后续移动带明显横向分量，仍然只上下移动。
+    result = pending.update({123.0, 150.0}, {223.0, 150.0}, pendingViewport, 0.048);
+    CHECK(result.panChanged);
+    CHECK(nearVec(pendingViewport.transform().translation(), {0.0, 50.0}));
+
+    // 竖直锁定后的松手速度去掉横向分量，惯性只沿竖直方向。
+    const Vec2 verticalRelease = pending.end(0.052);
+    CHECK(nearValue(verticalRelease.x, 0.0));
+    CHECK(verticalRelease.y > 0.0);
+
+    // 同样接近竖直的移动，在 Free 策略下保持自由二维平移。
+    Viewport freeViewport;
+    freeViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture freeGesture;
+    freeGesture.begin({100.0, 100.0}, {200.0, 100.0}, 0.0);
+    result = freeGesture.update({103.0, 130.0}, {203.0, 130.0}, freeViewport, 0.016);
+    CHECK(result.panChanged);
+    CHECK(nearVec(freeViewport.transform().translation(), {3.0, 30.0}));
+
+    // 10 度边界：以内锁竖直，以外保持自由。
+    const double halfAngle = 10.0 * std::numbers::pi / 180.0;
+    const double insideX = std::tan(halfAngle) * 100.0 - 0.1;
+    const double outsideX = std::tan(halfAngle) * 100.0 + 0.1;
+
+    Viewport insideViewport;
+    insideViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture inside;
+    inside.begin({100.0, 100.0}, {200.0, 100.0}, 0.0, snap);
+    result = inside.update(
+        {100.0 + insideX, 200.0},
+        {200.0 + insideX, 200.0},
+        insideViewport,
+        0.016);
+    CHECK(result.panChanged);
+    CHECK(nearVec(insideViewport.transform().translation(), {0.0, 100.0}));
+
+    Viewport outsideViewport;
+    outsideViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture outside;
+    outside.begin({100.0, 100.0}, {200.0, 100.0}, 0.0, snap);
+    result = outside.update(
+        {100.0 + outsideX, 200.0},
+        {200.0 + outsideX, 200.0},
+        outsideViewport,
+        0.016);
+    CHECK(result.panChanged);
+    CHECK(nearVec(outsideViewport.transform().translation(), {outsideX, 100.0}));
+
+    // 向下滑动同样适用；极短且方向未定的手势既不平移也不产生惯性。
+    Viewport downViewport;
+    downViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture down;
+    down.begin({100.0, 100.0}, {200.0, 100.0}, 0.0, snap);
+    result = down.update({96.0, 60.0}, {196.0, 60.0}, downViewport, 0.016);
+    CHECK(result.panChanged);
+    CHECK(nearVec(downViewport.transform().translation(), {0.0, -40.0}));
+
+    Viewport shortViewport;
+    shortViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture shortGesture;
+    shortGesture.begin({100.0, 100.0}, {200.0, 100.0}, 0.0, snap);
+    result = shortGesture.update({102.0, 105.0}, {202.0, 105.0}, shortViewport, 0.016);
+    CHECK(!result.panChanged);
+    CHECK(nearVec(shortGesture.end(0.020), {}));
+}
+
 void testControllerDrawing() {
     CanvasController controller;
     controller.setViewportSize(1000.0, 800.0);
@@ -372,21 +455,23 @@ void testControllerTwoFingerScaleAndTileInvalidation() {
         touchEvent(firstFinger, PointerPhase::Down, {100.0, 100.0}, 0.10));
     CHECK(controller.activeStrokes().size() == 1);
 
-    // 第二根手指按下：取消未完成的单指笔迹，进入双指手势。
+    // 第二根手指按下：先把未完成的单指笔迹正常提交，再进入双指手势。
     controller.handlePointerDown(
         touchEvent(secondFinger, PointerPhase::Down, {300.0, 100.0}, 0.11));
     CHECK(controller.activeStrokes().empty());
+    CHECK(controller.document().strokes().size() == 2);
     CHECK(controller.isTouchGestureActive());
     CHECK(controller.useTileCache());
 
     // 两指从 (100, 300) 对称张开到 (0, 400)：整体放大到 2 倍。
+    controller.beginTouchFrame();
     controller.handlePointerMove(
         touchEvent(firstFinger, PointerPhase::Move, {0.0, 100.0}, 0.12));
-    CHECK(controller.isTouchGestureActive());
-    CHECK(!controller.useTileCache());
-
     controller.handlePointerMove(
         touchEvent(secondFinger, PointerPhase::Move, {400.0, 100.0}, 0.13));
+    controller.endTouchFrame();
+    CHECK(controller.isTouchGestureActive());
+    CHECK(!controller.useTileCache());
     CHECK(nearValue(controller.viewport().transform().scale(), 2.0));
     CHECK(nearValue(controller.viewport().transform().translation().x, -200.0));
     CHECK(nearValue(controller.viewport().transform().translation().y, -100.0));
@@ -406,7 +491,7 @@ void testControllerTwoFingerScaleAndTileInvalidation() {
     controller.handlePointerUp(
         touchEvent(secondFinger, PointerPhase::Up, {420.0, 100.0}, 0.15));
     CHECK(controller.activeStrokes().empty());
-    CHECK(controller.document().strokes().size() == 1);
+    CHECK(controller.document().strokes().size() == 2);
     controller.stopInertia();
 
     // 全部抬起后，新的一根手指恢复书写。
@@ -414,7 +499,7 @@ void testControllerTwoFingerScaleAndTileInvalidation() {
         touchEvent(3, PointerPhase::Down, {500.0, 500.0}, 0.2));
     controller.handlePointerUp(
         touchEvent(3, PointerPhase::Up, {500.0, 500.0}, 0.21));
-    CHECK(controller.document().strokes().size() == 2);
+    CHECK(controller.document().strokes().size() == 3);
 }
 
 void testWheelZoomInvalidatesTiles() {
@@ -451,10 +536,12 @@ void testControllerGestureReleaseInertia() {
     CHECK(controller.isTouchGestureActive());
 
     // 两指依次向右移动，让双指中点获得明显的右向速度。
+    controller.beginTouchFrame();
     controller.handlePointerMove(
         touchEvent(firstFinger, PointerPhase::Move, {150.0, 100.0}, 0.12));
     controller.handlePointerMove(
         touchEvent(secondFinger, PointerPhase::Move, {250.0, 100.0}, 0.13));
+    controller.endTouchFrame();
 
     // 第一根手指抬起时，还有手指在屏幕上，因此不能开始滑。
     controller.handlePointerUp(
@@ -472,6 +559,88 @@ void testControllerGestureReleaseInertia() {
     const Vec2 after = controller.viewport().transform().translation();
     CHECK(after.x > before.x);
     CHECK(nearValue(after.y, before.y));
+}
+
+void testControllerSecondFingerKeepsActiveStroke() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    controller.handlePointerDown(touchEvent(1, PointerPhase::Down, {100.0, 100.0}, 0.10));
+    controller.handlePointerMove(touchEvent(1, PointerPhase::Move, {150.0, 130.0}, 0.11));
+    CHECK(controller.document().strokes().empty());
+    CHECK(controller.activeStrokes().size() == 1);
+
+    // 第二根手指落下：已经写下的两个点必须变成正式笔迹，而不是被取消。
+    controller.handlePointerDown(touchEvent(2, PointerPhase::Down, {300.0, 200.0}, 0.12));
+    CHECK(controller.activeStrokes().empty());
+    CHECK(controller.document().strokes().size() == 1);
+    CHECK(controller.isTouchGestureActive());
+
+    const Stroke& kept = controller.document().strokes().front();
+    CHECK(kept.points.size() == 2);
+    CHECK(nearValue(kept.points[0].x, 100.0));
+    CHECK(nearValue(kept.points[0].y, 100.0));
+    CHECK(nearValue(kept.points[1].x, 150.0));
+    CHECK(nearValue(kept.points[1].y, 130.0));
+    CHECK(kept.startTimeMs == 100);
+    CHECK(kept.points[1].timeMs == 10);
+    CHECK(controller.tileCache().hasTile({0, 0}));
+    CHECK(controller.tileCache().isDirty({0, 0}));
+
+    // 两指直接抬起，不再额外生成笔迹。
+    controller.handlePointerUp(touchEvent(1, PointerPhase::Up, {150.0, 130.0}, 0.13));
+    controller.handlePointerUp(touchEvent(2, PointerPhase::Up, {300.0, 200.0}, 0.14));
+    CHECK(controller.document().strokes().size() == 1);
+    CHECK(controller.activeStrokes().empty());
+    CHECK(!controller.isTouchGestureActive());
+}
+
+void testControllerTwoFingerVerticalSnap() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    const PointerId firstFinger = 1;
+    const PointerId secondFinger = 2;
+    controller.handlePointerDown(
+        touchEvent(firstFinger, PointerPhase::Down, {100.0, 500.0}, 0.10));
+    controller.handlePointerDown(
+        touchEvent(secondFinger, PointerPhase::Down, {200.0, 500.0}, 0.11));
+    CHECK(controller.isTouchGestureActive());
+
+    // 两指一起移动，中点只上升 40 像素、横向漂移 3 像素（约 4.3 度）：锁定竖直。
+    controller.beginTouchFrame();
+    controller.handlePointerMove(
+        touchEvent(firstFinger, PointerPhase::Move, {103.0, 460.0}, 0.12));
+    controller.handlePointerMove(
+        touchEvent(secondFinger, PointerPhase::Move, {203.0, 460.0}, 0.12));
+    controller.endTouchFrame();
+    CHECK(controller.isTouchGestureActive());
+    CHECK(controller.useTileCache());
+    CHECK(nearVec(controller.viewport().transform().translation(), {0.0, -40.0}));
+
+    // 继续一起移动，横向漂移更大；已经判定为竖直后，本手势保持竖直锁定。
+    controller.beginTouchFrame();
+    controller.handlePointerMove(
+        touchEvent(firstFinger, PointerPhase::Move, {135.0, 420.0}, 0.14));
+    controller.handlePointerMove(
+        touchEvent(secondFinger, PointerPhase::Move, {235.0, 420.0}, 0.14));
+    controller.endTouchFrame();
+    CHECK(nearVec(controller.viewport().transform().translation(), {0.0, -80.0}));
+    CHECK(controller.useTileCache());
+
+    // 松手后的惯性也只能沿竖直方向。
+    controller.handlePointerUp(
+        touchEvent(firstFinger, PointerPhase::Up, {135.0, 420.0}, 0.15));
+    CHECK(!controller.inertiaActive());
+    controller.handlePointerUp(
+        touchEvent(secondFinger, PointerPhase::Up, {235.0, 420.0}, 0.16));
+    CHECK(controller.inertiaActive());
+
+    const Vec2 before = controller.viewport().transform().translation();
+    controller.advanceInertia(1.0 / 60.0);
+    const Vec2 after = controller.viewport().transform().translation();
+    CHECK(nearValue(after.x, before.x));
+    CHECK(after.y < before.y);
 }
 
 void testViewportVisibleBounds() {
@@ -500,11 +669,14 @@ int main() {
     testInertia();
     testTileMathAndDirtyState();
     testTwoFingerGesture();
+    testTwoFingerGestureVerticalSnap();
     testControllerDrawing();
     testControllerInertiaAndStop();
     testControllerTwoFingerScaleAndTileInvalidation();
     testWheelZoomInvalidatesTiles();
     testControllerGestureReleaseInertia();
+    testControllerSecondFingerKeepsActiveStroke();
+    testControllerTwoFingerVerticalSnap();
     testViewportVisibleBounds();
 
     if (gFailures == 0) {
