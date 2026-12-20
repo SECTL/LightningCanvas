@@ -209,6 +209,224 @@ void drawChevron(QPainter& painter, const QColor& color, bool left) {
     painter.restore();
 }
 
+void drawScreenshot(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(3.0, 6.5, 18.0, 12.5), 2.2, 2.2);
+    painter.drawEllipse(QRectF(8.2, 9.4, 7.6, 7.6));
+    painter.drawEllipse(QRectF(9.8, 11.0, 4.4, 4.4));
+    painter.drawLine(QPointF(8.0, 6.5), QPointF(9.5, 4.0));
+    painter.drawLine(QPointF(9.5, 4.0), QPointF(14.5, 4.0));
+    painter.drawLine(QPointF(14.5, 4.0), QPointF(16.0, 6.5));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF(16.8, 8.3, 2.0, 2.0));
+}
+
+void drawSave(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(4.0, 4.0, 16.0, 16.0), 2.0, 2.0);
+    painter.drawRect(QRectF(7.5, 4.0, 9.0, 5.0));
+    painter.drawRoundedRect(QRectF(7.0, 13.0, 10.0, 7.0), 1.2, 1.2);
+    painter.setBrush(color);
+    painter.setPen(Qt::NoPen);
+    painter.drawEllipse(QRectF(16.8, 8.0, 1.8, 1.8));
+}
+
+void drawImport(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawLine(QPointF(12.0, 3.0), QPointF(12.0, 14.0));
+    painter.drawLine(QPointF(8.4, 10.4), QPointF(12.0, 14.0));
+    painter.drawLine(QPointF(15.6, 10.4), QPointF(12.0, 14.0));
+    QPainterPath tray;
+    tray.moveTo(4.0, 15.0);
+    tray.lineTo(4.0, 19.0);
+    tray.quadTo(4.0, 20.5, 5.5, 20.5);
+    tray.lineTo(18.5, 20.5);
+    tray.quadTo(20.0, 20.5, 20.0, 19.0);
+    tray.lineTo(20.0, 15.0);
+    painter.drawPath(tray);
+}
+
+void drawVideoPresenter(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(2.5, 4.0, 19.0, 12.0), 2.0, 2.0);
+    painter.drawEllipse(QRectF(7.5, 7.0, 8.0, 8.0));
+    painter.drawEllipse(QRectF(10.1, 9.6, 2.8, 2.8));
+    painter.drawLine(QPointF(12.0, 16.0), QPointF(12.0, 19.0));
+    painter.drawLine(QPointF(7.0, 20.0), QPointF(17.0, 20.0));
+}
+
+void drawFileExplorer(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    QPainterPath folder;
+    folder.moveTo(3.0, 7.0);
+    folder.lineTo(9.5, 7.0);
+    folder.lineTo(11.8, 9.2);
+    folder.lineTo(20.5, 9.2);
+    folder.lineTo(20.5, 18.3);
+    folder.quadTo(20.5, 20.0, 18.8, 20.0);
+    folder.lineTo(5.2, 20.0);
+    folder.quadTo(3.5, 20.0, 3.5, 18.3);
+    folder.closeSubpath();
+    painter.drawPath(folder);
+}
+
+void drawUsb(QPainter& painter, const QColor& color) {
+    painter.save();
+    painter.translate(12.0, 12.0);
+    painter.rotate(34.0);
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(-3.8, -4.0, 7.6, 15.0), 2.0, 2.0);
+    painter.drawLine(QPointF(-1.8, -8.0), QPointF(-1.8, -4.0));
+    painter.drawLine(QPointF(1.8, -8.0), QPointF(1.8, -4.0));
+    painter.drawRect(QRectF(-1.5, -11.0, 3.0, 3.0));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF(-1.2, 4.5, 2.4, 2.4));
+    painter.restore();
+}
+
+void drawQQ(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(QRectF(6.5, 3.2, 11.0, 16.5));
+    painter.drawEllipse(QRectF(8.5, 10.5, 7.0, 7.5));
+    painter.drawEllipse(QRectF(3.0, 11.5, 4.0, 7.0));
+    painter.drawEllipse(QRectF(17.0, 11.5, 4.0, 7.0));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF(9.0, 7.5, 1.8, 1.8));
+    painter.drawEllipse(QRectF(13.2, 7.5, 1.8, 1.8));
+    painter.drawEllipse(QRectF(8.0, 19.2, 3.3, 1.9));
+    painter.drawEllipse(QRectF(12.7, 19.2, 3.3, 1.9));
+}
+
+void drawWeChat(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(2.5, 3.5, 13.0, 9.5), 4.0, 4.0);
+    QPainterPath tailLeft;
+    tailLeft.moveTo(6.5, 12.7);
+    tailLeft.lineTo(5.0, 15.5);
+    tailLeft.lineTo(9.0, 13.2);
+    painter.drawPath(tailLeft);
+    painter.drawRoundedRect(QRectF(8.5, 9.5, 13.0, 9.5), 4.0, 4.0);
+    QPainterPath tailRight;
+    tailRight.moveTo(17.5, 18.6);
+    tailRight.lineTo(19.0, 21.4);
+    tailRight.lineTo(15.0, 19.1);
+    painter.drawPath(tailRight);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF(5.8, 6.8, 1.7, 1.7));
+    painter.drawEllipse(QRectF(10.0, 6.8, 1.7, 1.7));
+    painter.drawEllipse(QRectF(12.2, 12.6, 1.7, 1.7));
+    painter.drawEllipse(QRectF(16.4, 12.6, 1.7, 1.7));
+}
+
+void drawDingTalk(QPainter& painter, const QColor& color) {
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(2.5, 3.5, 19.0, 17.0), 4.0, 4.0);
+    QPainterPath wing;
+    wing.moveTo(5.5, 11.0);
+    wing.lineTo(11.5, 7.4);
+    wing.lineTo(18.4, 7.4);
+    wing.lineTo(15.0, 12.0);
+    wing.lineTo(12.2, 16.8);
+    wing.lineTo(10.1, 12.2);
+    wing.closeSubpath();
+    painter.setBrush(QColor(255, 255, 255));
+    painter.drawPath(wing);
+}
+
+void drawFeishu(QPainter& painter, const QColor& color) {
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    QPainterPath bird;
+    bird.moveTo(3.0, 10.0);
+    bird.lineTo(12.0, 4.0);
+    bird.lineTo(21.0, 8.0);
+    bird.lineTo(14.0, 20.0);
+    bird.lineTo(10.8, 13.2);
+    bird.lineTo(18.2, 8.2);
+    bird.lineTo(10.8, 10.0);
+    bird.closeSubpath();
+    painter.drawPath(bird);
+    painter.setPen(QPen(Qt::white, 1.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawLine(QPointF(10.8, 13.2), QPointF(12.0, 7.0));
+}
+
+void drawBrowser(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(QRectF(3.0, 3.0, 18.0, 18.0));
+    painter.drawEllipse(QRectF(7.5, 3.0, 9.0, 18.0));
+    painter.drawLine(QPointF(3.0, 12.0), QPointF(21.0, 12.0));
+    painter.drawArc(QRectF(3.0, 6.0, 18.0, 12.0), 180 * 16, 180 * 16);
+}
+
+void drawRollCall(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(5.0, 4.5, 14.0, 16.0), 2.0, 2.0);
+    painter.drawRoundedRect(QRectF(9.0, 2.5, 6.0, 4.0), 1.5, 1.5);
+    painter.drawLine(QPointF(8.0, 11.0), QPointF(9.8, 12.8));
+    painter.drawLine(QPointF(9.8, 12.8), QPointF(13.5, 9.0));
+    painter.drawLine(QPointF(8.0, 16.5), QPointF(9.8, 18.3));
+    painter.drawLine(QPointF(9.8, 18.3), QPointF(13.5, 14.5));
+}
+
+void drawFaceExtract(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    const double corner = 4.5;
+    painter.drawLine(QPointF(3.5, corner), QPointF(3.5, 3.5));
+    painter.drawLine(QPointF(3.5, 3.5), QPointF(corner, 3.5));
+    painter.drawLine(QPointF(24.0 - corner, 3.5), QPointF(20.5, 3.5));
+    painter.drawLine(QPointF(20.5, 3.5), QPointF(20.5, corner));
+    painter.drawLine(QPointF(3.5, 24.0 - corner), QPointF(3.5, 20.5));
+    painter.drawLine(QPointF(3.5, 20.5), QPointF(corner, 20.5));
+    painter.drawLine(QPointF(24.0 - corner, 20.5), QPointF(20.5, 20.5));
+    painter.drawLine(QPointF(20.5, 20.5), QPointF(20.5, 24.0 - corner));
+    painter.drawEllipse(QRectF(8.0, 6.5, 8.0, 9.5));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF(10.2, 10.2, 1.4, 1.4));
+    painter.drawEllipse(QRectF(12.8, 10.2, 1.4, 1.4));
+}
+
+void drawSettings(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(QRectF(8.0, 8.0, 8.0, 8.0));
+    painter.setPen(QPen(color, 2.0, Qt::SolidLine, Qt::RoundCap));
+    for (int i = 0; i < 8; ++i) {
+        painter.save();
+        painter.translate(12.0, 12.0);
+        painter.rotate(i * 45.0);
+        painter.drawLine(QPointF(0.0, -10.2), QPointF(0.0, -7.3));
+        painter.restore();
+    }
+}
+
+void drawOpenWhiteboard(QPainter& painter, const QColor& color) {
+    painter.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(3.0, 5.0, 14.0, 10.5), 1.4, 1.4);
+    painter.drawLine(QPointF(7.0, 19.3), QPointF(14.0, 19.3));
+    painter.drawLine(QPointF(10.0, 16.0), QPointF(10.0, 19.3));
+    painter.drawLine(QPointF(22.0, 11.0), QPointF(14.0, 11.0));
+    painter.drawLine(QPointF(17.0, 8.2), QPointF(14.0, 11.0));
+    painter.drawLine(QPointF(17.0, 13.8), QPointF(14.0, 11.0));
+}
+
 } // namespace
 
 QIcon makeIcon(ToolIcon icon, const QColor& color) {
@@ -271,6 +489,51 @@ QIcon makeIcon(ToolIcon icon, const QColor& color) {
             drawChevron(painter, color, false);
             break;
         case ToolIcon::Palette:
+            break;
+        case ToolIcon::Screenshot:
+            drawScreenshot(painter, color);
+            break;
+        case ToolIcon::Save:
+            drawSave(painter, color);
+            break;
+        case ToolIcon::Import:
+            drawImport(painter, color);
+            break;
+        case ToolIcon::VideoPresenter:
+            drawVideoPresenter(painter, color);
+            break;
+        case ToolIcon::FileExplorer:
+            drawFileExplorer(painter, color);
+            break;
+        case ToolIcon::Usb:
+            drawUsb(painter, color);
+            break;
+        case ToolIcon::QQ:
+            drawQQ(painter, color);
+            break;
+        case ToolIcon::WeChat:
+            drawWeChat(painter, color);
+            break;
+        case ToolIcon::DingTalk:
+            drawDingTalk(painter, color);
+            break;
+        case ToolIcon::Feishu:
+            drawFeishu(painter, color);
+            break;
+        case ToolIcon::Browser:
+            drawBrowser(painter, color);
+            break;
+        case ToolIcon::RollCall:
+            drawRollCall(painter, color);
+            break;
+        case ToolIcon::FaceExtract:
+            drawFaceExtract(painter, color);
+            break;
+        case ToolIcon::Settings:
+            drawSettings(painter, color);
+            break;
+        case ToolIcon::OpenWhiteboard:
+            drawOpenWhiteboard(painter, color);
             break;
         }
         painter.end();

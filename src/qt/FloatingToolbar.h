@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Tool.h"
+#include "i18n/I18n.h"
 #include "qt/WorkspaceMode.h"
 
 #include <QColor>
@@ -8,10 +9,13 @@
 #include <QWidget>
 
 #include <functional>
+#include <string>
+#include <vector>
 
 class QFrame;
 class QLabel;
 class QSlider;
+class QTimer;
 class QToolButton;
 
 namespace lc::qt {
@@ -46,6 +50,8 @@ public:
     std::function<void()> onClearRequested;
     std::function<void()> onMouseModeRequested;
     std::function<void()> onExitWhiteboardRequested;
+    std::function<void()> onOpenWhiteboardRequested;
+    std::function<void()> onOpenSettingsRequested;
     std::function<void(const QColor&)> onPenColorChanged;
     std::function<void(int)> onPenOpacityChanged;
     std::function<void(int)> onPenWidthChanged;
@@ -79,6 +85,10 @@ private:
     void refreshGeometry();
     void showPageMenu();
     void finishDrag();
+    void buildToolsPanel();
+    void setToolsPanelVisible(bool visible);
+    void refreshRemovableDrive();
+    void updateFileExplorerButton();
 
     WorkspaceMode workspaceMode_ = WorkspaceMode::Whiteboard;
     core::Tool activeTool_ = core::Tool::Pen;
@@ -90,6 +100,7 @@ private:
     QWidget* upperSection_ = nullptr;
     QWidget* extrasHost_ = nullptr;
     QWidget* pageRow_ = nullptr;
+    QWidget* toolsPanel_ = nullptr;
     QFrame* sectionDivider_ = nullptr;
     QLabel* singlePageLabel_ = nullptr;
     QLabel* multiPageLabel_ = nullptr;
@@ -114,9 +125,20 @@ private:
     QToolButton* redoButton_ = nullptr;
     QToolButton* mathButton_ = nullptr;
     QToolButton* openFileButton_ = nullptr;
+    QToolButton* openWhiteboardButton_ = nullptr;
+    QToolButton* fileExplorerButton_ = nullptr;
     QToolButton* toolsButton_ = nullptr;
     QToolButton* exitButton_ = nullptr;
     QToolButton* hideButton_ = nullptr;
+    QTimer* removableDriveTimer_ = nullptr;
+
+    struct ToolsPanelEntry {
+        QToolButton* button = nullptr;
+        i18n::Key labelKey = i18n::Key::ToolScreenshot;
+    };
+    std::vector<ToolsPanelEntry> toolsPanelEntries_;
+    std::string removableDriveRoot_;
+    bool toolsPanelVisible_ = false;
 
     bool dragging_ = false;
     QPoint dragStartGlobal_;

@@ -1,11 +1,13 @@
-# 架构说明（阶段 4）
+# 架构说明（阶段 5）
 
 LightningCanvas 是一个二维无限画布的课堂批注 Demo。阶段 2 已经打通：
 事件输入 → 纯 C++ 控制器 → 笔迹 / 视口 / tile 缓存 → Qt 渲染器；阶段 3 加入了
 正式的应用外壳：底部浮动工具栏、工具选项、模式滑块、多页和托盘。
 
 阶段 4 在此基础上加入了全屏透明置顶覆盖层、Windows 鼠标穿透、调整工具、两种
-多指模式和中英文即时切换。
+多指模式和中英文即时切换。阶段 5 加入了可打开 / 收起的工具面板、文件资源管理
+器入口、`打开白板` 按钮、新的应用图标和托盘图标启动重试；平台层增加了移动存储
+设备检测与 Shell 打开目录的能力。
 
 ## 分层与依赖
 
@@ -45,7 +47,7 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 `std::function` 回调和事件过滤器来连接状态；这样构建流程不需要运行 moc，
 也适合当前的 MinGW + CMake 环境。
 
-## 应用外壳（阶段 3 / 4）
+## 应用外壳（阶段 3–5）
 
 `main.cpp` 创建 `QApplication`，设置 `quitOnLastWindowClosed(false)`，创建
 `AppController` 并调用 `start()`。关闭任意窗口只会隐藏窗口或保持应用在托盘，
@@ -73,6 +75,7 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 - 橡皮宽度、橡皮模式 checkbox、清空；
 - 模式滑块、上一页 / 下一页 / 选择页面；
 - 鼠标 / 笔 / 退出白板；
+- `打开白板` 按钮、工具面板里的 `打开设置`；
 - 软件图标拖动由工具栏自己处理，不需要回传。
 
 `AppController` 收到状态变化后，通过
@@ -116,14 +119,18 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 - `WA_TranslucentBackground` + `WA_ShowWithoutActivating`，用于圆角卡片和启动时
   不抢走白板焦点；
 - 下半部分是一排 `QToolButton`，包含：软件图标（拖动把手）、鼠标、套索选、调整、
-  笔、面积擦、线擦、清空、撤销、重做、数学绘图、打开文件、工具、退出白板、隐藏；
+  笔、面积擦、线擦、清空、撤销、重做、数学绘图、打开文件、打开白板、工具、
+  退出白板、隐藏；
 - 上半部分由当前工具决定：
   - 笔：`PenOptionsWidget`（7 色 + 调色盘、透明滑条、粗细滑条）；
   - 面积擦 / 线擦：`EraserOptionsWidget`（粗细、面积擦 / 线擦 checkbox、清空）；
   - 调整：显示“单指平移 · 双指缩放旋转”提示；
+  - 工具面板：`toolsPanel_`，由 `工具` 按钮打开 / 收起；
 - 白板模式下额外显示模式滑块；多页模式下显示
   `← 1/2 页面 →` 页面行；
-- 桌面指针模式下上半部分全部隐藏，下半部分只显示软件图标、鼠标、笔、工具、隐藏；
+- 工具面板打开时，笔 / 橡皮 / 调整选项不显示，模式滑块和页面行也暂时隐藏；
+- 桌面指针模式下上半部分默认全部隐藏，下半部分只显示软件图标、鼠标、笔、
+  打开白板、工具、隐藏；点击 `工具` 时上半部分临时显示工具面板；
 - 桌面批注模式下上半部分恢复，下半部分恢复完整工具条，但隐藏“退出白板”；
 - 透明桌面状态下的覆盖层鼠标穿透由 `WhiteboardWindow` / 平台层控制，工具栏
   本身始终是一个独立置顶窗口，所以在穿透状态下仍然可以点击工具栏；
@@ -132,6 +139,21 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
   画布的 `Ctrl+Z` / `Ctrl+Y` 快捷键继续有效；
 - 拖动：在软件图标上安装事件过滤器，记录按下时的全局坐标，移动时对顶层工具栏调用
   `move()`；因此拖动的是整个浮动窗口，而不只是图标。
+
+工具面板的实现细节：
+
+- `buildToolsPanel()` 创建 13 个 `QToolButton`，顺序为截图、保存、导入、
+  视频展台、文件资源管理器、QQ、微信、钉钉、飞书、浏览器、点名、人脸抽取、
+  打开设置；在导入后、浏览器后、人脸抽取后各插入一条竖向 `QFrame` 分隔线；
+- 除文件资源管理器和打开设置外，工具按钮都不连接回调，保持可点击的占位状态；
+- `fileExplorerButton_` 的状态由 `refreshRemovableDrive()` /
+  `updateFileExplorerButton()` 更新；构造函数创建 1200ms 的 `QTimer` 轮询，
+  打开工具面板时也会立即刷新；没有 U 盘时显示文件夹图标并打开“此电脑”，
+  有 U 盘时显示 U 盘图标并打开第一个可移动盘的根目录；
+- `工具` 按钮是 checkable 的；`setToolsPanelVisible()` 同步按钮 checked 状态、
+  上方可见性、工具选项可见性和窗口几何；`setWorkspaceMode()` 会先关闭面板；
+- 点击下方鼠标 / 工具 / 橡皮 / 打开白板等按钮时，工具栏会先关闭工具面板。
+  因此设备轮询只影响工具面板，不会在普通书写时触发重排。
 
 工具栏位置：
 
@@ -206,10 +228,12 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 ### 托盘、设置和窗口层级
 
 - `AppController` 创建 `QSystemTrayIcon`（图标为 `appIcon()`），它是
-  `AppController` 的子对象；在 Windows 上可用时调用 `show()`；
+  `AppController` 的子对象；启动时直接调用 `show()`，并在事件循环启动后和
+  1.2 秒后重试显示，不再只用 `isSystemTrayAvailable()` 作为门限；
 - 托盘菜单是 `QMenu`，包含：显示 / 隐藏主窗口、白板模式、设置、退出；
 - “显示 / 隐藏主窗口”切换的是浮动工具栏（主窗口）的显隐，不关闭白板；
 - 设置窗口是亲子浮动工具栏的简易 `QDialog`，包含语言下拉框、简短说明和关闭按钮；
+  它可以从托盘菜单或工具面板的 `打开设置` 进入；
   它设置了 `Qt::WindowStaysOnTopHint`，以便显示在当前置顶的覆盖层之上；
 - 页面选择菜单、托盘菜单和颜色对话框也都设置 `WindowStaysOnTopHint`；
 - 两个主窗口都是 `Qt::Tool`，所以任务栏只保留托盘图标；白板模式使用工作区所以
@@ -224,6 +248,13 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 
 Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`），这是系统行为；
 程序里的 `QSystemTrayIcon` 对象仍然存在且可用。
+
+Windows 的 UIPI 还会拒绝低完整性进程向 Explorer 添加通知区图标。开发机在
+阶段 4 期间曾有工作区继承了 DSH 沙箱的 `Low Mandatory Level`，因此运行的
+`LightningCanvas.exe` 是低完整性进程，`Shell_NotifyIcon(NIM_ADD)` 返回
+`ERROR_ACCESS_DENIED`，托盘区不会出现图标。用管理员终端把工作区恢复为
+Medium 完整性（见 README 的“托盘图标看不到时”），或把 exe 放到普通目录启动，
+即可正常注册；应用代码不需要针对这个系统限制修改。
 
 ## 输入与控制器
 
@@ -290,7 +321,21 @@ Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`）
 
 平台能力（Windows 透明覆盖层、鼠标穿透、托盘外面的系统级窗口层级等）通过
 `platform/` 的纯 C++ 接口和 `platform/win/` 实现接入，不进入核心层和 UI 状态机。
-当前只实现了鼠标穿透所需的窗口扩展样式切换。
+当前实现了鼠标穿透所需的窗口扩展样式切换。
+
+阶段 5 新增 `platform/FileExplorer.h`：
+
+- `firstRemovableDrive()`：用 `GetLogicalDriveStringsW()` 枚举盘符，再用
+  `GetDriveTypeW()` 找到第一个 `DRIVE_REMOVABLE` 盘，返回根目录的 UTF-8
+  字符串；没有时返回空字符串；
+- `openFileExplorerThisPc()`：通过 `ShellExecuteW` 打开
+  `explorer.exe shell:MyComputerFolder`；
+- `openFileExplorerAt(path)`：通过 Shell 打开指定盘符或目录；
+- Windows 实现放在 `src/platform/win/FileExplorerWin.cpp`；其它平台使用
+  `FileExplorerFallback.cpp` 的空实现。
+
+Qt 层由 `FloatingToolbar` 定时轮询 `firstRemovableDrive()` 并同步文件资源
+管理器按钮的图标和提示；是否插入 U 盘不会进入核心层或应用级状态。
 
 ## 橡皮（面积擦 / 线擦）
 
@@ -436,7 +481,9 @@ tile 大小是 256（`core::kTileSize`）：
 - 设置窗口的语言下拉框调用 `i18n::setLanguage()`；`AppController::setLanguage()`
   随后刷新工具栏、画布提示、托盘菜单和设置窗口文本。选项控件提供
   `retranslateUi()` 更新标签、checkbox 和 tooltip；页面数字通过格式化 key 生成。
-- 新增了调整工具、语言设置和相关 tooltip 的中英文文本。
+- 阶段 4 新增了调整工具、语言设置和相关 tooltip 的中英文文本；阶段 5 新增了
+  工具面板、文件资源管理器 / U 盘提示、打开白板和设置文本，并让工具面板在语言
+  切换时即时重译。
 - SECTL / 云同步不在今天范围内。将来若接入，应作为 UI / 装配层之外的可选模块，
   不得写进 `core`。
 
@@ -460,6 +507,13 @@ tile 大小是 256（`core::kTileSize`）：
 桌面平台，不属于持久化测试套件。持久化测试仍然只有不依赖 Qt 的
 `lc_core_tests`。
 
+阶段 5 用临时 Qt 探针验证了工具面板的开关、按钮顺序和竖向分隔、占位按钮、
+打开设置、打开白板、桌面指针模式下的工具面板、文件资源管理器按钮提示和图标，
+以及语言切换后的工具面板重译。托盘图标的问题通过 Windows API 单独定位：当
+exe 位于 `Low Mandatory Level` 时 `Shell_NotifyIcon` 返回访问被拒绝；把同一个
+exe 放到普通目录以 Medium 完整性运行时，`Shell_NotifyIconGetRect` 返回有效
+矩形，证明图标注册成功。探针和临时验证程序均未加入持久化测试。
+
 已知取舍：
 
 - 白板窗口和浮动工具栏都使用 `Qt::Tool` + `WindowStaysOnTopHint`；白板模式使用
@@ -476,7 +530,13 @@ tile 大小是 256（`core::kTileSize`）：
 - 笔调色盘使用非原生的 `QColorDialog` 并强制置顶，以避免被白板窗口挡住；
   它不修改透明度；
 - 设置面板目前只有语言切换，语言不持久化；页面删除入口未加入（规格没有要求）；
-- 套索选、数学绘图、打开文件、工具、隐藏目前是占位按钮；
+- 工具面板里除 `文件资源管理器`、`打开设置` 外的工具按钮，以及套索选、
+  数学绘图、打开文件、隐藏目前是占位按钮；
+- 没有 U 盘时无法在本机验证可移动盘分支；当前按 `DRIVE_REMOVABLE` 识别，插上
+  U 盘后应刷新图标并打开第一个可移动盘；
+- 托盘图标除了可能被 Windows 11 收进溢出区，还会被 UIPI 拒绝低完整性进程的
+  `Shell_NotifyIcon` 调用；工作区若继承了 Low 完整性标签，需要管理员修复标签
+  或从普通目录运行 exe；
 - 面积擦足迹的宽高比固定为所提供黑板擦图片的 38:56；“粗细”控制宽度，高度按比例推导。
   如果以后更换图片比例或需要独立控制宽高，需要同时改资源和
   `kAreaEraserHeightOverWidth`；

@@ -2,12 +2,16 @@
 # Windows 专用代码以后放在 platform/win/，通过接口与 UI 隔离。
 if(WIN32)
     add_library(lc_platform STATIC
+        FileExplorer.h
         WindowControl.h
+        win/FileExplorerWin.cpp
         win/WindowControlWin.cpp
     )
-    target_link_libraries(lc_platform PRIVATE user32)
+    target_link_libraries(lc_platform PRIVATE user32 shell32)
 else()
     add_library(lc_platform STATIC
+        FileExplorer.h
+        FileExplorerFallback.cpp
         WindowControl.h
         WindowControlFallback.cpp
     )

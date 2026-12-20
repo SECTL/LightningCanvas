@@ -17,6 +17,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -70,6 +71,12 @@ AppController::AppController(QObject* parent)
         if (workspaceMode_ == WorkspaceMode::Whiteboard) {
             setWorkspaceMode(WorkspaceMode::DesktopPointer);
         }
+    };
+    toolbar_->onOpenWhiteboardRequested = [this]() {
+        showWhiteboardMode();
+    };
+    toolbar_->onOpenSettingsRequested = [this]() {
+        showSettings();
     };
     toolbar_->onPenColorChanged = [this](const QColor& color) {
         penColor_ = color;
@@ -305,9 +312,19 @@ void AppController::createTray() {
     });
 
     tray_->setContextMenu(trayMenu_);
-    if (QSystemTrayIcon::isSystemTrayAvailable()) {
-        tray_->show();
-    }
+    // Windows 11 会把新图标收进溢出区；这里不再以 isSystemTrayAvailable()
+    // 作为唯一门限，并在事件循环启动后重试一次，避免资源管理器尚未就绪时漏掉图标。
+    tray_->show();
+    QTimer::singleShot(0, this, [this]() {
+        if (tray_ != nullptr) {
+            tray_->show();
+        }
+    });
+    QTimer::singleShot(1200, this, [this]() {
+        if (tray_ != nullptr && !tray_->isVisible()) {
+            tray_->show();
+        }
+    });
 }
 
 void AppController::showSettings() {

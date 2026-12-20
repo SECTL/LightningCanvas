@@ -23,6 +23,21 @@ enum class ToolIcon {
     Previous,
     Next,
     Palette,
+    Screenshot,
+    Save,
+    Import,
+    VideoPresenter,
+    FileExplorer,
+    Usb,
+    QQ,
+    WeChat,
+    DingTalk,
+    Feishu,
+    Browser,
+    RollCall,
+    FaceExtract,
+    Settings,
+    OpenWhiteboard,
 };
 
 QIcon makeIcon(ToolIcon icon, const QColor& color = QColor(31, 41, 55));

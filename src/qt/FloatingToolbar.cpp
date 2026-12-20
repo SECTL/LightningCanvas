@@ -5,6 +5,8 @@
 #include "qt/PenOptionsWidget.h"
 #include "qt/QtI18n.h"
 
+#include "platform/FileExplorer.h"
+
 #include <QAction>
 #include <QEvent>
 #include <QFrame>
@@ -47,6 +49,15 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
 
     buildUi();
     applyStyle();
+    removableDriveTimer_ = new QTimer(this);
+    removableDriveTimer_->setInterval(1200);
+    connect(
+        removableDriveTimer_,
+        &QTimer::timeout,
+        this,
+        &FloatingToolbar::refreshRemovableDrive);
+    removableDriveTimer_->start();
+    refreshRemovableDrive();
     updateVisibility();
     updateToolUi();
     updateModeLabelStyles();
@@ -135,10 +146,14 @@ void FloatingToolbar::buildUi() {
     adjustHint_ = new QLabel(uiText(i18n::Key::AdjustHint), optionsHost);
     adjustHint_->setObjectName(QStringLiteral("adjustOptions"));
     adjustHint_->setAlignment(Qt::AlignCenter);
+    toolsPanel_ = new QWidget(optionsHost);
+    toolsPanel_->setObjectName(QStringLiteral("toolsPanel"));
+    buildToolsPanel();
     optionsLayout->addStretch(1);
     optionsLayout->addWidget(penOptions_);
     optionsLayout->addWidget(eraserOptions_);
     optionsLayout->addWidget(adjustHint_);
+    optionsLayout->addWidget(toolsPanel_);
     optionsLayout->addStretch(1);
 
     penOptions_->onColorChanged = [this](const QColor& color) {
@@ -306,11 +321,16 @@ void FloatingToolbar::buildUi() {
         QStringLiteral("toolOpenFile"),
         false,
         uiText(i18n::Key::PlaceholderTooltip));
+    openWhiteboardButton_ = makeButton(
+        uiText(i18n::Key::ToolOpenWhiteboard),
+        QStringLiteral("toolOpenWhiteboard"),
+        false,
+        uiText(i18n::Key::ToolOpenWhiteboard));
     toolsButton_ = makeButton(
         uiText(i18n::Key::ToolTools),
         QStringLiteral("toolTools"),
-        false,
-        uiText(i18n::Key::PlaceholderTooltip));
+        true,
+        uiText(i18n::Key::ToolsPanelTooltip));
     exitButton_ = makeButton(
         uiText(i18n::Key::ToolExitWhiteboard),
         QStringLiteral("toolExitWhiteboard"),
@@ -334,6 +354,7 @@ void FloatingToolbar::buildUi() {
     lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
     lowerLayout->addWidget(mathButton_);
     lowerLayout->addWidget(openFileButton_);
+    lowerLayout->addWidget(openWhiteboardButton_);
     lowerLayout->addWidget(toolsButton_);
     lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
     lowerLayout->addWidget(exitButton_);
@@ -349,31 +370,37 @@ void FloatingToolbar::buildUi() {
     redoButton_->setIcon(makeIcon(ToolIcon::Redo, kNormalIconColor));
     mathButton_->setIcon(makeIcon(ToolIcon::MathDraw, kNormalIconColor));
     openFileButton_->setIcon(makeIcon(ToolIcon::OpenFile, kNormalIconColor));
+    openWhiteboardButton_->setIcon(makeIcon(ToolIcon::OpenWhiteboard, kNormalIconColor));
     toolsButton_->setIcon(makeIcon(ToolIcon::Tools, kNormalIconColor));
     exitButton_->setIcon(makeIcon(ToolIcon::ExitWhiteboard, kNormalIconColor));
     hideButton_->setIcon(makeIcon(ToolIcon::Hide, kNormalIconColor));
 
     connect(mouseButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onMouseModeRequested) {
             onMouseModeRequested();
         }
     });
     connect(penButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onToolSelected) {
             onToolSelected(core::Tool::Pen);
         }
     });
     connect(adjustButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onToolSelected) {
             onToolSelected(core::Tool::Adjust);
         }
     });
     connect(areaButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onToolSelected) {
             onToolSelected(core::Tool::EraserArea);
         }
     });
     connect(lineButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onToolSelected) {
             onToolSelected(core::Tool::EraserLine);
         }
@@ -394,9 +421,19 @@ void FloatingToolbar::buildUi() {
         }
     });
     connect(exitButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
         if (onExitWhiteboardRequested) {
             onExitWhiteboardRequested();
         }
+    });
+    connect(openWhiteboardButton_, &QToolButton::clicked, this, [this]() {
+        setToolsPanelVisible(false);
+        if (onOpenWhiteboardRequested) {
+            onOpenWhiteboardRequested();
+        }
+    });
+    connect(toolsButton_, &QToolButton::clicked, this, [this](bool checked) {
+        setToolsPanelVisible(checked);
     });
     connect(previousPageButton_, &QToolButton::clicked, this, [this]() {
         if (onPreviousPageRequested) {
@@ -594,8 +631,207 @@ void FloatingToolbar::applyStyle() {
     )"));
 }
 
+void FloatingToolbar::buildToolsPanel() {
+    if (toolsPanel_ == nullptr) {
+        return;
+    }
+
+    auto* layout = new QHBoxLayout(toolsPanel_);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+    layout->addStretch(1);
+
+    auto addPanelButton = [this, layout](
+                              ToolIcon icon,
+                              i18n::Key key,
+                              const QString& objectName,
+                              const QColor& color,
+                              bool addToEntries) -> QToolButton* {
+        auto* button = new QToolButton(toolsPanel_);
+        button->setObjectName(objectName);
+        button->setText(uiText(key));
+        button->setToolTip(uiText(key));
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setIcon(makeIcon(icon, color));
+        button->setIconSize(QSize(22, 22));
+        button->setAutoRaise(true);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setMinimumWidth(44);
+        button->setMinimumHeight(46);
+        layout->addWidget(button);
+        if (addToEntries) {
+            toolsPanelEntries_.push_back({button, key});
+        }
+        return button;
+    };
+    auto addSeparator = [this, layout]() {
+        auto* separator = new QFrame(toolsPanel_);
+        separator->setFrameShape(QFrame::NoFrame);
+        separator->setFixedSize(1, 28);
+        separator->setStyleSheet(QStringLiteral("background-color: #DCE3EC;"));
+        separator->setFocusPolicy(Qt::NoFocus);
+        layout->addWidget(separator, 0, Qt::AlignVCenter);
+    };
+
+    const QColor normal(71, 85, 105);
+    addPanelButton(
+        ToolIcon::Screenshot,
+        i18n::Key::ToolScreenshot,
+        QStringLiteral("toolPanelScreenshot"),
+        normal,
+        true);
+    addPanelButton(
+        ToolIcon::Save,
+        i18n::Key::ToolSave,
+        QStringLiteral("toolPanelSave"),
+        QColor(37, 99, 235),
+        true);
+    addPanelButton(
+        ToolIcon::Import,
+        i18n::Key::ToolImport,
+        QStringLiteral("toolPanelImport"),
+        QColor(13, 148, 136),
+        true);
+    addSeparator();
+    addPanelButton(
+        ToolIcon::VideoPresenter,
+        i18n::Key::ToolVideoPresenter,
+        QStringLiteral("toolPanelVideoPresenter"),
+        QColor(124, 58, 237),
+        true);
+    fileExplorerButton_ = addPanelButton(
+        ToolIcon::FileExplorer,
+        i18n::Key::ToolFileExplorer,
+        QStringLiteral("toolPanelFileExplorer"),
+        QColor(217, 119, 6),
+        false);
+    connect(fileExplorerButton_, &QToolButton::clicked, this, [this]() {
+        if (removableDriveRoot_.empty()) {
+            lc::platform::openFileExplorerThisPc();
+        } else {
+            lc::platform::openFileExplorerAt(removableDriveRoot_);
+        }
+    });
+    addPanelButton(
+        ToolIcon::QQ,
+        i18n::Key::ToolQQ,
+        QStringLiteral("toolPanelQQ"),
+        QColor(18, 183, 245),
+        true);
+    addPanelButton(
+        ToolIcon::WeChat,
+        i18n::Key::ToolWeChat,
+        QStringLiteral("toolPanelWeChat"),
+        QColor(7, 193, 96),
+        true);
+    addPanelButton(
+        ToolIcon::DingTalk,
+        i18n::Key::ToolDingTalk,
+        QStringLiteral("toolPanelDingTalk"),
+        QColor(22, 119, 255),
+        true);
+    addPanelButton(
+        ToolIcon::Feishu,
+        i18n::Key::ToolFeishu,
+        QStringLiteral("toolPanelFeishu"),
+        QColor(51, 112, 255),
+        true);
+    addPanelButton(
+        ToolIcon::Browser,
+        i18n::Key::ToolBrowser,
+        QStringLiteral("toolPanelBrowser"),
+        QColor(14, 165, 233),
+        true);
+    addSeparator();
+    addPanelButton(
+        ToolIcon::RollCall,
+        i18n::Key::ToolRollCall,
+        QStringLiteral("toolPanelRollCall"),
+        QColor(245, 158, 11),
+        true);
+    addPanelButton(
+        ToolIcon::FaceExtract,
+        i18n::Key::ToolFaceExtract,
+        QStringLiteral("toolPanelFaceExtract"),
+        QColor(139, 92, 246),
+        true);
+    addSeparator();
+    QToolButton* openSettingsButton = addPanelButton(
+        ToolIcon::Settings,
+        i18n::Key::ToolOpenSettings,
+        QStringLiteral("toolPanelOpenSettings"),
+        normal,
+        true);
+    connect(openSettingsButton, &QToolButton::clicked, this, [this]() {
+        if (onOpenSettingsRequested) {
+            onOpenSettingsRequested();
+        }
+    });
+
+    layout->addStretch(1);
+    updateFileExplorerButton();
+}
+
+void FloatingToolbar::setToolsPanelVisible(bool visible) {
+    if (toolsPanel_ == nullptr) {
+        return;
+    }
+    if (toolsPanelVisible_ == visible) {
+        if (toolsButton_ != nullptr) {
+            toolsButton_->setChecked(visible);
+        }
+        return;
+    }
+    toolsPanelVisible_ = visible;
+    if (toolsButton_ != nullptr) {
+        toolsButton_->setChecked(visible);
+    }
+    if (visible) {
+        refreshRemovableDrive();
+    }
+    updateVisibility();
+    updateToolUi();
+    refreshGeometry();
+    QTimer::singleShot(0, this, [this]() { refreshGeometry(); });
+}
+
+void FloatingToolbar::refreshRemovableDrive() {
+    const std::string detected = lc::platform::firstRemovableDrive();
+    if (detected == removableDriveRoot_) {
+        return;
+    }
+    removableDriveRoot_ = detected;
+    updateFileExplorerButton();
+}
+
+void FloatingToolbar::updateFileExplorerButton() {
+    if (fileExplorerButton_ == nullptr) {
+        return;
+    }
+    const bool hasDrive = !removableDriveRoot_.empty();
+    fileExplorerButton_->setText(uiText(i18n::Key::ToolFileExplorer));
+    fileExplorerButton_->setIcon(makeIcon(
+        hasDrive ? ToolIcon::Usb : ToolIcon::FileExplorer,
+        hasDrive ? QColor(22, 163, 74) : QColor(217, 119, 6)));
+    if (hasDrive) {
+        const QString root = QString::fromStdString(removableDriveRoot_);
+        fileExplorerButton_->setToolTip(
+            uiText(i18n::Key::FileExplorerUsbTooltip).arg(root));
+    } else {
+        fileExplorerButton_->setToolTip(
+            uiText(i18n::Key::FileExplorerThisPcTooltip));
+    }
+}
+
 void FloatingToolbar::setWorkspaceMode(WorkspaceMode mode) {
     workspaceMode_ = mode;
+    if (toolsPanelVisible_) {
+        toolsPanelVisible_ = false;
+        if (toolsButton_ != nullptr) {
+            toolsButton_->setChecked(false);
+        }
+    }
     updateVisibility();
     updateToolUi();
     refreshGeometry();
@@ -670,8 +906,10 @@ void FloatingToolbar::retranslateUi() {
     mathButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
     openFileButton_->setText(uiText(i18n::Key::ToolOpenFile));
     openFileButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    openWhiteboardButton_->setText(uiText(i18n::Key::ToolOpenWhiteboard));
+    openWhiteboardButton_->setToolTip(uiText(i18n::Key::ToolOpenWhiteboard));
     toolsButton_->setText(uiText(i18n::Key::ToolTools));
-    toolsButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    toolsButton_->setToolTip(uiText(i18n::Key::ToolsPanelTooltip));
     exitButton_->setText(uiText(i18n::Key::ToolExitWhiteboard));
     exitButton_->setToolTip(uiText(i18n::Key::ExitWhiteboardTooltip));
     hideButton_->setText(uiText(i18n::Key::ToolHide));
@@ -683,6 +921,11 @@ void FloatingToolbar::retranslateUi() {
     singlePageLabel_->setText(uiText(i18n::Key::ModeSinglePage));
     multiPageLabel_->setText(uiText(i18n::Key::ModeMultiPage));
     adjustHint_->setText(uiText(i18n::Key::AdjustHint));
+    for (ToolsPanelEntry& entry : toolsPanelEntries_) {
+        entry.button->setText(uiText(entry.labelKey));
+        entry.button->setToolTip(uiText(entry.labelKey));
+    }
+    updateFileExplorerButton();
 
     penOptions_->retranslateUi();
     eraserOptions_->retranslateUi();
@@ -695,6 +938,7 @@ void FloatingToolbar::updateVisibility() {
     const bool whiteboard = workspaceMode_ == WorkspaceMode::Whiteboard;
     const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
     const bool fullToolbar = !pointerOnly;
+    const bool showUpper = fullToolbar || toolsPanelVisible_;
 
     mouseButton_->setVisible(!whiteboard);
     lassoButton_->setVisible(fullToolbar);
@@ -711,10 +955,11 @@ void FloatingToolbar::updateVisibility() {
     exitButton_->setVisible(whiteboard);
     hideButton_->setVisible(true);
 
-    upperSection_->setVisible(fullToolbar);
-    sectionDivider_->setVisible(fullToolbar);
-    extrasHost_->setVisible(whiteboard);
-    pageRow_->setVisible(whiteboard && multiPage_);
+    toolsPanel_->setVisible(toolsPanelVisible_);
+    upperSection_->setVisible(showUpper);
+    sectionDivider_->setVisible(showUpper);
+    extrasHost_->setVisible(whiteboard && !toolsPanelVisible_);
+    pageRow_->setVisible(whiteboard && multiPage_ && !toolsPanelVisible_);
 }
 
 void FloatingToolbar::updateToolUi() {
@@ -726,9 +971,10 @@ void FloatingToolbar::updateToolUi() {
     areaButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserArea);
     lineButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserLine);
 
-    penOptions_->setVisible(activeTool_ == core::Tool::Pen);
-    eraserOptions_->setVisible(core::isEraserTool(activeTool_));
-    adjustHint_->setVisible(activeTool_ == core::Tool::Adjust);
+    toolsPanel_->setVisible(toolsPanelVisible_);
+    penOptions_->setVisible(!toolsPanelVisible_ && activeTool_ == core::Tool::Pen);
+    eraserOptions_->setVisible(!toolsPanelVisible_ && core::isEraserTool(activeTool_));
+    adjustHint_->setVisible(!toolsPanelVisible_ && activeTool_ == core::Tool::Adjust);
     if (core::isEraserTool(activeTool_)) {
         eraserOptions_->setMode(activeTool_);
     }
