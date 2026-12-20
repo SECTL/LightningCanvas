@@ -77,7 +77,7 @@ QToolButton* FloatingToolbar::makeButton(
     button->setText(text);
     button->setObjectName(objectName);
     button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    button->setIconSize(QSize(32, 32));
+    button->setIconSize(QSize(22, 22));
     button->setCheckable(checkable);
     button->setAutoRaise(true);
     button->setFocusPolicy(Qt::NoFocus);
@@ -209,13 +209,13 @@ void FloatingToolbar::buildUi() {
     appIconButton_ = new QToolButton(card_);
     appIconButton_->setObjectName(QStringLiteral("toolAppIcon"));
     appIconButton_->setIcon(appIcon());
-    appIconButton_->setIconSize(QSize(32, 32));
+    appIconButton_->setIconSize(QSize(44, 44));
     appIconButton_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     appIconButton_->setAutoRaise(true);
     appIconButton_->setFocusPolicy(Qt::NoFocus);
     appIconButton_->setToolTip(uiText(i18n::Key::DragToolbarTooltip));
     appIconButton_->setCursor(Qt::OpenHandCursor);
-    appIconButton_->setFixedSize(40, 46);
+    appIconButton_->setFixedSize(56, 56);
     appIconButton_->installEventFilter(this);
     lowerLayout->addWidget(appIconButton_, 0, Qt::AlignVCenter);
     lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
@@ -685,7 +685,7 @@ void FloatingToolbar::buildToolsPanel() {
         button->setToolTip(uiText(key));
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIcon(makeIcon(icon, color));
-        button->setIconSize(QSize(32, 32));
+        button->setIconSize(QSize(22, 22));
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
         button->setCursor(Qt::PointingHandCursor);
