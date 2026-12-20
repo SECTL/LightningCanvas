@@ -1,0 +1,19 @@
+# 构建产物
+/build/
+/build-*/
+/cmake-build-*/
+
+# 本地参考截图（ICCCE 界面参考，不随仓库提交）
+/dsh/
+
+# IDE / 编辑器
+.vs/
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.user
+CMakeUserPresets.json
+
+# 系统文件
+Thumbs.db
+desktop.ini
