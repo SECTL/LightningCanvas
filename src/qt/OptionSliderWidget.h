@@ -25,6 +25,7 @@ public:
     int value() const;
     void setValue(int value);
     void setControlsEnabled(bool enabled);
+    void setLabelText(const QString& text);
 
     QSlider* slider() const { return slider_; }
     QLabel* valueLabel() const { return valueLabel_; }

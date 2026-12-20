@@ -43,6 +43,11 @@ public:
     }
     double eraserWidthScreen() const { return controller_.eraserWidthScreen(); }
     void setEraserWidthScreen(double width);
+    void setMultiFingerWrite(bool enabled) {
+        controller_.setMultiFingerWriteMode(enabled);
+    }
+    // 桌面模式：背景透明；穿透状态下清掉悬停预览，避免残留。
+    void setDesktopOverlay(bool transparent, bool clickThrough);
 
     bool canUndo() const { return controller_.canUndo(); }
     bool canRedo() const { return controller_.canRedo(); }
@@ -85,6 +90,7 @@ private:
 
     bool hoverValid_ = false;
     QPointF hoverPosition_;
+    bool overlayMode_ = false;
 
     // 鼠标右键 / 中键拖动平移（双指手势的调试替代方式）。
     bool mousePanning_ = false;

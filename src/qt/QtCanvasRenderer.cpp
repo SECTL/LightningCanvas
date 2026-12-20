@@ -117,8 +117,17 @@ void QtCanvasRenderer::clear() {
     painter_->save();
     painter_->resetTransform();
     painter_->setCompositionMode(QPainter::CompositionMode_Source);
-    painter_->fillRect(target_->rect(), Qt::white);
+    painter_->fillRect(
+        target_->rect(),
+        // Windows 的分层窗口会按像素 alpha 做命中测试：完全透明的像素会把
+        // 鼠标事件漏到下层。批注状态需要整个覆盖层都能接收输入，所以清成
+        // 肉眼不可见的 1/255 黑色，而不是 alpha=0。
+        transparentBackground_ ? QColor(0, 0, 0, 1) : QColor(Qt::white));
     painter_->restore();
+}
+
+void QtCanvasRenderer::setTransparentBackground(bool transparent) {
+    transparentBackground_ = transparent;
 }
 
 QPixmap QtCanvasRenderer::buildTileImage(

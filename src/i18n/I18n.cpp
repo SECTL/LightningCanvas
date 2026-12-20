@@ -15,12 +15,12 @@ constexpr Entry kEntries[] = {
     {Key::CanvasHint,
      "左键书写 · 右键/中键拖动平移（松手后惯性滑动）\n"
      "滚轮缩放 · Shift+滚轮旋转 · R 复位视角\n"
-     "触屏：单指书写，双指平移 / 缩放 / 旋转\n"
-     "双指近竖直滑动（±10°）会锁定为上下滑动",
+     "触屏：单指按当前工具操作；双指行为跟随上方模式滑块\n"
+     "调整工具：单指平移，双指缩放 / 旋转",
      "Left drag: draw · Right/middle drag: pan (flings on release)\n"
      "Wheel: zoom · Shift+wheel: rotate · R: reset view\n"
-     "Touch: one finger draws, two fingers pan / pinch-zoom / rotate\n"
-     "Near-vertical two-finger pans (±10°) lock to up/down"},
+     "Touch: one finger uses the current tool; two-finger behavior follows the mode slider\n"
+     "Adjust: one finger pans, two fingers pinch-zoom / rotate"},
     {Key::ToolPen, "笔", "Pen"},
     {Key::ToolEraser, "橡皮", "Eraser"},
     {Key::EraserWidth, "粗细", "Thickness"},
@@ -50,8 +50,8 @@ constexpr Entry kEntries[] = {
     {Key::ModeMultiPage, "多页切换，多指书写", "Multi-page, multi-finger write"},
     {Key::Settings, "设置", "Settings"},
     {Key::SettingsPlaceholder,
-     "设置面板（占位）\n\n详细设置将在后续阶段加入。",
-     "Settings panel (placeholder)\n\nDetailed settings will be added in a later stage."},
+     "其他设置将在后续版本加入。",
+     "More settings will be added later."},
     {Key::ToggleMainWindow, "显示/隐藏主窗口", "Show/hide main window"},
     {Key::WhiteboardMode, "白板模式", "Whiteboard mode"},
     {Key::Quit, "退出", "Quit"},
@@ -59,14 +59,30 @@ constexpr Entry kEntries[] = {
     {Key::PlaceholderTooltip, "占位按钮（后续阶段实现）", "Placeholder (later stage)"},
     {Key::DragToolbarTooltip, "按住拖动工具栏", "Drag the toolbar"},
     {Key::ExitWhiteboardTooltip,
-     "进入桌面模式（阶段 4 接入透明覆盖层和鼠标穿透）",
-     "Enter desktop mode (transparent overlay and pointer pass-through arrive in stage 4)"},
+     "切换到桌面模式",
+     "Switch to desktop mode"},
     {Key::DesktopPointerTooltip,
-     "回到鼠标模式（阶段 4 接入真实穿透）",
-     "Return to mouse mode (real click-through arrives in stage 4)"},
+     "回到鼠标模式（鼠标穿透）",
+     "Return to mouse mode (click-through)"},
+    {Key::AdjustHint,
+     "单指平移 · 双指缩放旋转",
+     "One-finger pan · two-finger pinch/rotate"},
+    {Key::Language, "语言", "Language"},
+    {Key::LanguageChinese, "简体中文", "Simplified Chinese"},
+    {Key::LanguageEnglish, "English", "English"},
 };
 
+Language gCurrentLanguage = Language::ChineseSimplified;
+
 } // namespace
+
+Language currentLanguage() {
+    return gCurrentLanguage;
+}
+
+void setLanguage(Language language) {
+    gCurrentLanguage = language;
+}
 
 std::string_view text(Key key, Language language) {
     for (const Entry& entry : kEntries) {

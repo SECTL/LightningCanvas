@@ -4,6 +4,8 @@
 #include "qt/IconFactory.h"
 #include "qt/QtI18n.h"
 
+#include "platform/WindowControl.h"
+
 #include <QGuiApplication>
 #include <QScreen>
 #include <QStackedWidget>
@@ -14,10 +16,11 @@ namespace lc::qt {
 WhiteboardWindow::WhiteboardWindow(QWidget* parent)
     : QWidget(parent) {
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
     setWindowTitle(uiText(i18n::Key::MainWindowTitle));
     setWindowIcon(appIcon());
     setFocusPolicy(Qt::StrongFocus);
-    setStyleSheet(QStringLiteral("background-color: #FFFFFF;"));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -31,6 +34,28 @@ WhiteboardWindow::WhiteboardWindow(QWidget* parent)
     if (QScreen* screen = QGuiApplication::primaryScreen()) {
         // 留出任务栏，这样白板模式下也能看到并操作托盘图标。
         setGeometry(screen->availableGeometry());
+    }
+}
+
+void WhiteboardWindow::setDesktopOverlay(bool overlay, bool clickThrough) {
+    overlayMode_ = overlay;
+    clickThrough_ = clickThrough;
+    for (CanvasWidget* canvas : pages_) {
+        canvas->setDesktopOverlay(overlay, clickThrough);
+    }
+
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        setGeometry(overlay ? screen->geometry() : screen->availableGeometry());
+    }
+    lc::platform::setWindowClickThrough(
+        static_cast<lc::platform::NativeWindowHandle>(winId()),
+        clickThrough);
+}
+
+void WhiteboardWindow::retranslateUi() {
+    setWindowTitle(uiText(i18n::Key::MainWindowTitle));
+    for (CanvasWidget* canvas : pages_) {
+        canvas->update();
     }
 }
 
@@ -96,6 +121,7 @@ bool WhiteboardWindow::nextOrCreatePage() {
 
 CanvasWidget* WhiteboardWindow::addPage(bool select) {
     auto* canvas = new CanvasWidget(stack_);
+    canvas->setDesktopOverlay(overlayMode_, clickThrough_);
     stack_->addWidget(canvas);
     pages_.push_back(canvas);
     wireCanvas(canvas);

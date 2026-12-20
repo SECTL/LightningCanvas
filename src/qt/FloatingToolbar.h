@@ -34,6 +34,7 @@ public:
     void setCanvasMode(bool multiPage);
     void setPenState(const QColor& color, int opacity, int width);
     void setEraserWidth(int width);
+    void retranslateUi();
 
     // 按当前屏幕和模式把工具栏放到默认位置。
     // 白板模式贴近屏幕底部；桌面模式往上让出任务栏高度。
@@ -99,6 +100,7 @@ private:
 
     PenOptionsWidget* penOptions_ = nullptr;
     EraserOptionsWidget* eraserOptions_ = nullptr;
+    QLabel* adjustHint_ = nullptr;
 
     QToolButton* appIconButton_ = nullptr;
     QToolButton* mouseButton_ = nullptr;

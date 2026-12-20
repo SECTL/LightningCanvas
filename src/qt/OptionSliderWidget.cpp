@@ -91,4 +91,8 @@ void OptionSliderWidget::setControlsEnabled(bool enabled) {
     plusButton_->setEnabled(enabled);
 }
 
+void OptionSliderWidget::setLabelText(const QString& text) {
+    label_->setText(text);
+}
+
 } // namespace lc::qt

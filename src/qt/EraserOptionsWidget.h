@@ -8,6 +8,7 @@
 
 class QCheckBox;
 class QButtonGroup;
+class QLabel;
 class QPushButton;
 
 namespace lc::qt {
@@ -34,6 +35,7 @@ public:
     void setClearEnabled(bool enabled);
     // 线擦只认指针尖端的命中，不使用擦除粗细；切入线擦时把粗细控件置灰。
     void setWidthEnabled(bool enabled);
+    void retranslateUi();
 
     std::function<void(int)> onWidthChanged;
     std::function<void(core::Tool)> onModeSelected;
@@ -41,6 +43,7 @@ public:
 
 private:
     OptionSliderWidget* widthSlider_ = nullptr;
+    QLabel* modeLabel_ = nullptr;
     QCheckBox* areaCheck_ = nullptr;
     QCheckBox* lineCheck_ = nullptr;
     QButtonGroup* modeGroup_ = nullptr;

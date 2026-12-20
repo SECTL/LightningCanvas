@@ -187,4 +187,11 @@ void PenOptionsWidget::updatePaletteAppearance(bool isPreset) {
     paletteButton_->setIconSize(QSize(18, 18));
 }
 
+void PenOptionsWidget::retranslateUi() {
+    paletteButton_->setToolTip(uiText(i18n::Key::Palette));
+    opacitySlider_->setLabelText(uiText(i18n::Key::PenOpacity));
+    opacitySlider_->setToolTip(uiText(i18n::Key::PenOpacityTooltip));
+    widthSlider_->setLabelText(uiText(i18n::Key::EraserWidth));
+}
+
 } // namespace lc::qt

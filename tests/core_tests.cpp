@@ -1080,6 +1080,49 @@ void testControllerEraserAndHistory() {
     CHECK(controller.clearDocument() == false);
 }
 
+void testAdjustToolAndMultiFingerWriting() {
+    CanvasController adjust;
+    adjust.setViewportSize(1000.0, 800.0);
+    adjust.setTool(Tool::Adjust);
+    const Vec2 adjustBefore = adjust.viewport().transform().translation();
+    adjust.handlePointerDown(mouseEvent(PointerPhase::Down, {100.0, 100.0}, 0.1));
+    adjust.handlePointerMove(mouseEvent(PointerPhase::Move, {180.0, 150.0}, 0.2));
+    adjust.handlePointerUp(mouseEvent(PointerPhase::Up, {180.0, 150.0}, 0.3));
+    const Vec2 adjustAfter = adjust.viewport().transform().translation();
+    CHECK(nearValue(adjustAfter.x - adjustBefore.x, 80.0));
+    CHECK(nearValue(adjustAfter.y - adjustBefore.y, 50.0));
+    CHECK(adjust.document().strokes().empty());
+
+    CanvasController adjustTouch;
+    adjustTouch.setViewportSize(1000.0, 800.0);
+    adjustTouch.setTool(Tool::Adjust);
+    const Vec2 touchBefore = adjustTouch.viewport().transform().translation();
+    adjustTouch.handlePointerDown(touchEvent(1, PointerPhase::Down, {300.0, 300.0}, 0.1));
+    adjustTouch.handlePointerMove(touchEvent(1, PointerPhase::Move, {340.0, 320.0}, 0.2));
+    adjustTouch.handlePointerUp(touchEvent(1, PointerPhase::Up, {340.0, 320.0}, 0.3));
+    const Vec2 touchAfter = adjustTouch.viewport().transform().translation();
+    CHECK(nearVec(
+        {touchAfter.x - touchBefore.x, touchAfter.y - touchBefore.y},
+        {40.0, 20.0}));
+
+    CanvasController multi;
+    multi.setViewportSize(1000.0, 800.0);
+    multi.setTool(Tool::Pen);
+    multi.setMultiFingerWriteMode(true);
+    const Vec2 multiBefore = multi.viewport().transform().translation();
+    multi.handlePointerDown(touchEvent(1, PointerPhase::Down, {200.0, 200.0}, 0.1));
+    multi.handlePointerDown(touchEvent(2, PointerPhase::Down, {300.0, 200.0}, 0.1));
+    multi.handlePointerMove(touchEvent(1, PointerPhase::Move, {220.0, 210.0}, 0.2));
+    multi.handlePointerMove(touchEvent(2, PointerPhase::Move, {320.0, 210.0}, 0.2));
+    multi.handlePointerUp(touchEvent(1, PointerPhase::Up, {220.0, 210.0}, 0.3));
+    multi.handlePointerUp(touchEvent(2, PointerPhase::Up, {320.0, 210.0}, 0.3));
+    CHECK(multi.document().strokes().size() == 2);
+    CHECK(nearVec(
+        {multi.viewport().transform().translation().x - multiBefore.x,
+         multi.viewport().transform().translation().y - multiBefore.y},
+        {0.0, 0.0}));
+}
+
 void testViewportVisibleBounds() {
     Viewport viewport;
     viewport.setScreenSize(800.0, 600.0);
@@ -1119,6 +1162,7 @@ int main() {
     testControllerSecondFingerKeepsActiveStroke();
     testControllerTwoFingerVerticalSnap();
     testControllerEraserAndHistory();
+    testAdjustToolAndMultiFingerWriting();
     testViewportVisibleBounds();
 
     if (gFailures == 0) {

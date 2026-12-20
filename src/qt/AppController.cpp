@@ -8,12 +8,14 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -88,6 +90,7 @@ AppController::AppController(QObject* parent)
     toolbar_->onCanvasModeChanged = [this](bool multiPage) {
         multiPage_ = multiPage;
         toolbar_->setCanvasMode(multiPage_);
+        applySettingsToAllPages();
     };
     toolbar_->onPreviousPageRequested = [this]() {
         (void)whiteboard_->previousPage();
@@ -119,6 +122,7 @@ void AppController::start() {
     whiteboard_->show();
     whiteboard_->raise();
     whiteboard_->activateWindow();
+    whiteboard_->setDesktopOverlay(false, false);
 
     toolbar_->show();
     toolbar_->raise();
@@ -152,6 +156,7 @@ void AppController::applySettingsToAllPages() {
         canvas->setBrush(brush);
         canvas->setTool(tool_);
         canvas->setEraserWidthScreen(static_cast<double>(eraserWidth_));
+        canvas->setMultiFingerWrite(multiPage_);
     });
     applyingSettings_ = false;
 }
@@ -201,10 +206,13 @@ void AppController::setWorkspaceMode(WorkspaceMode mode) {
     workspaceMode_ = mode;
     toolbar_->setWorkspaceMode(mode);
 
-    if (mode == WorkspaceMode::DesktopPointer) {
-        whiteboard_->hide();
-    } else {
+    if (!whiteboard_->isVisible()) {
         whiteboard_->show();
+    }
+    whiteboard_->setDesktopOverlay(
+        mode != WorkspaceMode::Whiteboard,
+        mode == WorkspaceMode::DesktopPointer);
+    if (mode != WorkspaceMode::DesktopPointer) {
         whiteboard_->raise();
         whiteboard_->activateWindow();
         if (CanvasWidget* canvas = whiteboard_->currentCanvas()) {
@@ -247,6 +255,7 @@ void AppController::showWhiteboardMode() {
         whiteboard_->show();
         whiteboard_->raise();
         whiteboard_->activateWindow();
+        whiteboard_->setDesktopOverlay(false, false);
         if (CanvasWidget* canvas = whiteboard_->currentCanvas()) {
             canvas->setFocus();
         }
@@ -266,9 +275,9 @@ void AppController::createTray() {
 
     trayMenu_ = new QMenu(toolbar_.get());
     trayMenu_->setWindowFlag(Qt::WindowStaysOnTopHint, true);
-    QAction* toggleMainWindow = trayMenu_->addAction(
+    trayToggleAction_ = trayMenu_->addAction(
         uiText(i18n::Key::ToggleMainWindow));
-    connect(toggleMainWindow, &QAction::triggered, this, [this]() {
+    connect(trayToggleAction_, &QAction::triggered, this, [this]() {
         if (toolbar_->isVisible()) {
             toolbar_->hide();
         } else {
@@ -277,21 +286,21 @@ void AppController::createTray() {
         }
     });
 
-    QAction* whiteboardMode = trayMenu_->addAction(
+    trayWhiteboardAction_ = trayMenu_->addAction(
         uiText(i18n::Key::WhiteboardMode));
-    connect(whiteboardMode, &QAction::triggered, this, [this]() {
+    connect(trayWhiteboardAction_, &QAction::triggered, this, [this]() {
         showWhiteboardMode();
     });
 
     trayMenu_->addSeparator();
 
-    QAction* settings = trayMenu_->addAction(uiText(i18n::Key::Settings));
-    connect(settings, &QAction::triggered, this, [this]() {
+    traySettingsAction_ = trayMenu_->addAction(uiText(i18n::Key::Settings));
+    connect(traySettingsAction_, &QAction::triggered, this, [this]() {
         showSettings();
     });
 
-    QAction* quit = trayMenu_->addAction(uiText(i18n::Key::Quit));
-    connect(quit, &QAction::triggered, this, []() {
+    trayQuitAction_ = trayMenu_->addAction(uiText(i18n::Key::Quit));
+    connect(trayQuitAction_, &QAction::triggered, this, []() {
         QApplication::quit();
     });
 
@@ -319,6 +328,14 @@ void AppController::showSettings() {
                 color: #1F2937;
                 font-size: 10pt;
             }
+            QComboBox {
+                background-color: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 4px 8px;
+                color: #1F2937;
+                min-width: 130px;
+            }
             QPushButton {
                 background-color: #2563EB;
                 color: #FFFFFF;
@@ -336,23 +353,55 @@ void AppController::showSettings() {
         layout->setContentsMargins(20, 18, 20, 16);
         layout->setSpacing(16);
 
-        auto* message = new QLabel(
+        auto* languageRow = new QHBoxLayout();
+        languageLabel_ = new QLabel(uiText(i18n::Key::Language), settingsDialog_);
+        languageCombo_ = new QComboBox(settingsDialog_);
+        languageCombo_->setObjectName(QStringLiteral("languageCombo"));
+        languageCombo_->addItem(
+            uiText(i18n::Key::LanguageChinese),
+            static_cast<int>(i18n::Language::ChineseSimplified));
+        languageCombo_->addItem(
+            uiText(i18n::Key::LanguageEnglish),
+            static_cast<int>(i18n::Language::English));
+        languageCombo_->setCurrentIndex(
+            i18n::currentLanguage() == i18n::Language::English ? 1 : 0);
+        connect(
+            languageCombo_,
+            qOverload<int>(&QComboBox::currentIndexChanged),
+            this,
+            [this](int index) {
+                const int value = languageCombo_->itemData(index).toInt();
+                setLanguage(
+                    value == static_cast<int>(i18n::Language::English)
+                        ? i18n::Language::English
+                        : i18n::Language::ChineseSimplified);
+            });
+        languageRow->addWidget(languageLabel_);
+        languageRow->addStretch(1);
+        languageRow->addWidget(languageCombo_);
+        layout->addLayout(languageRow);
+
+        settingsHintLabel_ = new QLabel(
             uiText(i18n::Key::SettingsPlaceholder),
             settingsDialog_);
-        message->setWordWrap(true);
-        message->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        layout->addWidget(message);
+        settingsHintLabel_->setWordWrap(true);
+        settingsHintLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        layout->addWidget(settingsHintLabel_);
 
-        auto* closeButton = new QPushButton(
+        settingsCloseButton_ = new QPushButton(
             uiText(i18n::Key::Close),
             settingsDialog_);
-        closeButton->setDefault(true);
-        closeButton->setFocusPolicy(Qt::NoFocus);
-        connect(closeButton, &QPushButton::clicked, settingsDialog_, &QDialog::accept);
+        settingsCloseButton_->setDefault(true);
+        settingsCloseButton_->setFocusPolicy(Qt::NoFocus);
+        connect(
+            settingsCloseButton_,
+            &QPushButton::clicked,
+            settingsDialog_,
+            &QDialog::accept);
 
         auto* buttonLayout = new QHBoxLayout();
         buttonLayout->addStretch(1);
-        buttonLayout->addWidget(closeButton);
+        buttonLayout->addWidget(settingsCloseButton_);
         layout->addLayout(buttonLayout);
 
         settingsDialog_->adjustSize();
@@ -361,6 +410,57 @@ void AppController::showSettings() {
     settingsDialog_->show();
     settingsDialog_->raise();
     settingsDialog_->activateWindow();
+}
+
+void AppController::setLanguage(i18n::Language language) {
+    i18n::setLanguage(language);
+    toolbar_->retranslateUi();
+    whiteboard_->retranslateUi();
+    toolbar_->raise();
+    retranslateTray();
+    retranslateSettings();
+}
+
+void AppController::retranslateTray() {
+    if (trayToggleAction_ != nullptr) {
+        trayToggleAction_->setText(uiText(i18n::Key::ToggleMainWindow));
+    }
+    if (trayWhiteboardAction_ != nullptr) {
+        trayWhiteboardAction_->setText(uiText(i18n::Key::WhiteboardMode));
+    }
+    if (traySettingsAction_ != nullptr) {
+        traySettingsAction_->setText(uiText(i18n::Key::Settings));
+    }
+    if (trayQuitAction_ != nullptr) {
+        trayQuitAction_->setText(uiText(i18n::Key::Quit));
+    }
+    if (tray_ != nullptr) {
+        tray_->setToolTip(uiText(i18n::Key::MainWindowTitle));
+    }
+}
+
+void AppController::retranslateSettings() {
+    if (settingsDialog_ == nullptr) {
+        return;
+    }
+    settingsDialog_->setWindowTitle(uiText(i18n::Key::Settings));
+    if (languageLabel_ != nullptr) {
+        languageLabel_->setText(uiText(i18n::Key::Language));
+    }
+    if (languageCombo_ != nullptr) {
+        const QSignalBlocker blocker(languageCombo_);
+        languageCombo_->setItemText(0, uiText(i18n::Key::LanguageChinese));
+        languageCombo_->setItemText(1, uiText(i18n::Key::LanguageEnglish));
+        languageCombo_->setCurrentIndex(
+            i18n::currentLanguage() == i18n::Language::English ? 1 : 0);
+    }
+    if (settingsHintLabel_ != nullptr) {
+        settingsHintLabel_->setText(uiText(i18n::Key::SettingsPlaceholder));
+    }
+    if (settingsCloseButton_ != nullptr) {
+        settingsCloseButton_->setText(uiText(i18n::Key::Close));
+    }
+    settingsDialog_->adjustSize();
 }
 
 } // namespace lc::qt

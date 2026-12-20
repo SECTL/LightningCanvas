@@ -45,7 +45,7 @@ void CanvasController::setEraserWidthScreen(double width) {
 }
 
 bool CanvasController::undo() {
-    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+    if (gestureActive_ || adjustActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
         || undoStack_.macroActive()) {
         return false;
     }
@@ -53,7 +53,7 @@ bool CanvasController::undo() {
 }
 
 bool CanvasController::redo() {
-    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+    if (gestureActive_ || adjustActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
         || undoStack_.macroActive()) {
         return false;
     }
@@ -61,7 +61,7 @@ bool CanvasController::redo() {
 }
 
 bool CanvasController::clearDocument() {
-    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+    if (gestureActive_ || adjustActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
         || undoStack_.macroActive()) {
         return false;
     }
@@ -111,6 +111,8 @@ void CanvasController::handlePointerUp(const PointerEvent& event) {
         finishStroke(event.id);
     } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
         finishEraseAt(event.id, event.position);
+    } else if (adjustActive_ && event.id == adjustPointer_) {
+        finishAdjust(event.id, event.timeSeconds, true);
     }
     inertiaSuppressedPointers_.erase(event.id);
 }
@@ -158,6 +160,8 @@ void CanvasController::cancelAllPointers() {
     touchPositions_.clear();
     activeStrokes_.clear();
     strokeStartSeconds_.clear();
+    adjustActive_ = false;
+    adjustVelocity_.reset();
     inertiaSuppressedPointers_.clear();
     blockSingleTouchDrawing_ = false;
     touchGestureUpdatePending_ = false;
@@ -179,6 +183,9 @@ void CanvasController::startPointerTool(const PointerEvent& event) {
     case Tool::EraserLine:
         beginErase(event);
         break;
+    case Tool::Adjust:
+        beginAdjust(event);
+        break;
     }
 }
 
@@ -187,6 +194,8 @@ void CanvasController::continuePointerTool(const PointerEvent& event) {
         appendPoint(event);
     } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
         updateErase(event);
+    } else if (adjustActive_ && event.id == adjustPointer_) {
+        updateAdjust(event);
     }
 }
 
@@ -335,6 +344,52 @@ void CanvasController::applyEraseStep(EraseSession& session, const Vec2& toScree
     }
 }
 
+void CanvasController::beginAdjust(const PointerEvent& event) {
+    if (adjustActive_) {
+        return;
+    }
+    adjustActive_ = true;
+    adjustPointer_ = event.id;
+    lastAdjustScreen_ = event.position;
+    adjustVelocity_.reset();
+    adjustVelocity_.addSample(event.position, event.timeSeconds);
+}
+
+void CanvasController::updateAdjust(const PointerEvent& event) {
+    if (!adjustActive_ || event.id != adjustPointer_) {
+        return;
+    }
+    const Vec2 delta = event.position - lastAdjustScreen_;
+    if (delta.length() > 1e-9) {
+        viewport_.transform().panBy(delta);
+    }
+    lastAdjustScreen_ = event.position;
+    adjustVelocity_.addSample(event.position, event.timeSeconds);
+}
+
+void CanvasController::finishAdjust(
+    PointerId pointerId,
+    double timeSeconds,
+    bool allowInertia) {
+    if (!adjustActive_ || pointerId != adjustPointer_) {
+        return;
+    }
+    adjustActive_ = false;
+    if (allowInertia) {
+        adjustVelocity_.addSample(lastAdjustScreen_, timeSeconds);
+        inertia_.start(adjustVelocity_.velocity(timeSeconds));
+    }
+    adjustVelocity_.reset();
+}
+
+void CanvasController::finishActiveAdjust() {
+    if (!adjustActive_) {
+        return;
+    }
+    adjustActive_ = false;
+    adjustVelocity_.reset();
+}
+
 Point CanvasController::makePoint(const PointerEvent& event, double strokeStartSeconds) const {
     const Vec2 content = viewport_.screenToContent(event.position);
     Point point;
@@ -358,7 +413,8 @@ void CanvasController::handleTouchDown(const PointerEvent& event) {
 
     touchPositions_.emplace(event.id, event.position);
 
-    if (touchPositions_.size() >= 2) {
+    const bool allowTwoFingerGesture = !multiFingerWrite_ || tool_ == Tool::Adjust;
+    if (allowTwoFingerGesture && touchPositions_.size() >= 2) {
         beginTwoFingerGesture(event.timeSeconds);
         return;
     }
@@ -409,6 +465,8 @@ void CanvasController::handleTouchUp(const PointerEvent& event) {
         finishStroke(event.id);
     } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
         finishEraseAt(event.id, event.position);
+    } else if (adjustActive_ && event.id == adjustPointer_) {
+        finishAdjust(event.id, event.timeSeconds, true);
     }
 
     if (touchPositions_.empty()) {
@@ -443,16 +501,18 @@ void CanvasController::beginTwoFingerGesture(double timeSeconds) {
     // 绝不取消已写 / 已擦内容；然后才进入双指手势。
     finishActiveErases();
     finishActiveStrokes();
+    finishActiveAdjust();
 
     gesturePointers_ = {firstId, secondId};
     touchGestureUpdatePending_ = false;
-    // 目前没有调整工具：笔 / 橡皮下的双指滑动使用竖直锁定策略。
-    // 以后的“调整工具”应传 PanConstraint::Free，不启用这个锁定。
+    // 笔 / 橡皮下的双指滑动使用竖直锁定策略；调整工具不做这个锁定。
     twoFinger_.begin(
         firstPosition,
         secondPosition,
         timeSeconds,
-        TwoFingerGesture::PanConstraint::SnapVerticalWithin10Degrees);
+        tool_ == Tool::Adjust
+            ? TwoFingerGesture::PanConstraint::Free
+            : TwoFingerGesture::PanConstraint::SnapVerticalWithin10Degrees);
     gestureActive_ = true;
     blockSingleTouchDrawing_ = true;
     pendingInertiaValid_ = false;

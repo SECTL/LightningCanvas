@@ -48,7 +48,7 @@ EraserOptionsWidget::EraserOptionsWidget(QWidget* parent)
     widthSlider_->slider()->setObjectName(QStringLiteral("eraserWidthSlider"));
     widthSlider_->valueLabel()->setObjectName(QStringLiteral("eraserWidthValue"));
 
-    auto* modeLabel = new QLabel(uiText(i18n::Key::EraserMode), this);
+    modeLabel_ = new QLabel(uiText(i18n::Key::EraserMode), this);
     areaCheck_ = new QCheckBox(uiText(i18n::Key::EraserArea), this);
     lineCheck_ = new QCheckBox(uiText(i18n::Key::EraserLine), this);
     areaCheck_->setObjectName(QStringLiteral("eraserAreaMode"));
@@ -74,7 +74,7 @@ EraserOptionsWidget::EraserOptionsWidget(QWidget* parent)
 
     layout->addWidget(widthSlider_);
     layout->addWidget(makeSeparator(this));
-    layout->addWidget(modeLabel);
+    layout->addWidget(modeLabel_);
     layout->addWidget(areaCheck_);
     layout->addWidget(lineCheck_);
     layout->addWidget(makeSeparator(this));
@@ -123,6 +123,14 @@ void EraserOptionsWidget::setClearEnabled(bool enabled) {
 
 void EraserOptionsWidget::setWidthEnabled(bool enabled) {
     widthSlider_->setControlsEnabled(enabled);
+}
+
+void EraserOptionsWidget::retranslateUi() {
+    widthSlider_->setLabelText(uiText(i18n::Key::EraserWidth));
+    modeLabel_->setText(uiText(i18n::Key::EraserMode));
+    areaCheck_->setText(uiText(i18n::Key::EraserArea));
+    lineCheck_->setText(uiText(i18n::Key::EraserLine));
+    clearButton_->setText(uiText(i18n::Key::Clear));
 }
 
 } // namespace lc::qt

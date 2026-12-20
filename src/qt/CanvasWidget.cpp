@@ -85,6 +85,15 @@ void CanvasWidget::setEraserWidthScreen(double width) {
     }
 }
 
+void CanvasWidget::setDesktopOverlay(bool transparent, bool clickThrough) {
+    overlayMode_ = transparent;
+    renderer_->setTransparentBackground(transparent);
+    if (transparent || clickThrough) {
+        hoverValid_ = false;
+    }
+    update();
+}
+
 bool CanvasWidget::undo() {
     if (!controller_.undo()) {
         return false;
@@ -237,7 +246,8 @@ void CanvasWidget::paintEvent(QPaintEvent*) {
 
     if (controller_.tool() == core::Tool::EraserArea) {
         drawEraserPreview();
-    } else if (controller_.tool() == core::Tool::Pen
+    } else if (!overlayMode_
+               && controller_.tool() == core::Tool::Pen
                && controller_.document().strokes().empty()
                && controller_.activeStrokes().empty()
                && !controller_.isTouchGestureActive()) {

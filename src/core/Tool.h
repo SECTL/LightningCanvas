@@ -7,10 +7,15 @@ enum class Tool {
     Pen,
     EraserArea,
     EraserLine,
+    Adjust,
 };
 
 inline constexpr bool isEraserTool(Tool tool) {
     return tool == Tool::EraserArea || tool == Tool::EraserLine;
+}
+
+inline constexpr bool isAdjustTool(Tool tool) {
+    return tool == Tool::Adjust;
 }
 
 } // namespace lc::core

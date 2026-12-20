@@ -50,9 +50,16 @@ enum class Key {
     DragToolbarTooltip,
     ExitWhiteboardTooltip,
     DesktopPointerTooltip,
+    AdjustHint,
+    Language,
+    LanguageChinese,
+    LanguageEnglish,
 };
 
-// 阶段 0 默认中文；阶段 4 接入语言切换时，由 UI 传入当前 Language。
+// 当前界面语言。UI 在设置窗口里切换语言时修改这个全局值，再刷新各控件文本。
+Language currentLanguage();
+void setLanguage(Language language);
+
 std::string_view text(Key key, Language language = Language::ChineseSimplified);
 
 } // namespace lc::i18n

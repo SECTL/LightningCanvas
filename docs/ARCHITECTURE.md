@@ -1,12 +1,11 @@
-# 架构说明（阶段 3）
+# 架构说明（阶段 4）
 
 LightningCanvas 是一个二维无限画布的课堂批注 Demo。阶段 2 已经打通：
-事件输入 → 纯 C++ 控制器 → 笔迹 / 视口 / tile 缓存 → Qt 渲染器；阶段 3 在它上面
-加入了正式的应用外壳：底部浮动工具栏、工具选项、模式滑块、多页、桌面模式 UI
-预览和托盘。
+事件输入 → 纯 C++ 控制器 → 笔迹 / 视口 / tile 缓存 → Qt 渲染器；阶段 3 加入了
+正式的应用外壳：底部浮动工具栏、工具选项、模式滑块、多页和托盘。
 
-阶段 4 才会接入真正的桌面透明覆盖层、鼠标穿透、调整工具和多指书写。阶段 3
-的桌面模式目前只改变窗口状态和工具栏形态。
+阶段 4 在此基础上加入了全屏透明置顶覆盖层、Windows 鼠标穿透、调整工具、两种
+多指模式和中英文即时切换。
 
 ## 分层与依赖
 
@@ -15,7 +14,7 @@ app/         组装：QApplication + AppController，AppController 持有两个 
   └── qt/    Qt Widgets：AppController、WhiteboardWindow、FloatingToolbar、
              CanvasWidget、选项控件、QtCanvasRenderer（tile 位图）
         ├── render/     ICanvasRenderer 纯 C++ 渲染接口
-        ├── platform/   平台/输入抽象接口（透明覆盖层与穿透在阶段 4 接入）
+        ├── platform/   平台接口；Win32 穿透实现在 platform/win/
         ├── i18n/       文本 key 表（纯 C++）
         └── core/       数据、笔迹、变换、手势、橡皮、命令、历史、tile 状态（纯 C++）
 ```
@@ -46,7 +45,7 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 `std::function` 回调和事件过滤器来连接状态；这样构建流程不需要运行 moc，
 也适合当前的 MinGW + CMake 环境。
 
-## 应用外壳（阶段 3）
+## 应用外壳（阶段 3 / 4）
 
 `main.cpp` 创建 `QApplication`，设置 `quitOnLastWindowClosed(false)`，创建
 `AppController` 并调用 `start()`。关闭任意窗口只会隐藏窗口或保持应用在托盘，
@@ -57,11 +56,15 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 `AppController` 是唯一的应用级状态所有者：
 
 - `WorkspaceMode`：`Whiteboard`、`DesktopPointer`、`DesktopAnnotating`；
-- 当前工具（笔 / 面积擦 / 线擦）；
+- 当前工具（笔 / 面积擦 / 线擦 / 调整）；
 - 笔颜色、笔不透明度、笔粗细；
 - 面积擦宽度（线擦不使用宽度）；
 - 单页 / 多页模式；
 - `WhiteboardWindow` 和 `FloatingToolbar`。
+
+界面语言由 `i18n::currentLanguage()` / `i18n::setLanguage()` 保存，默认中文；
+切换语言后由 `AppController::setLanguage()` 让工具栏、白板提示、托盘菜单和设置
+窗口重新读取文本。语言状态不持久化。
 
 `FloatingToolbar` 不直接操作核心对象，而是通过 `std::function` 回调把用户操作
 通知给 `AppController`：
@@ -74,7 +77,7 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 
 `AppController` 收到状态变化后，通过
 
-- `applySettingsToAllPages()`：把当前工具、笔刷和橡皮宽度同步到所有页面；
+- `applySettingsToAllPages()`：把当前工具、笔刷、橡皮宽度和多指模式同步到所有页面；
 - `refreshToolbar()`：同步工具栏按钮、选项和页面文字；
 - `handleCurrentCanvasStateChanged()`：更新清空 / 撤销 / 重做的启用状态；
 - `handlePageChanged()`：在新建 / 切换页面后刷新工具栏。
@@ -83,15 +86,24 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 
 `WhiteboardWindow` 是独立的顶层 `QWidget`：
 
-- 窗口标志：`Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint`；
-- 几何位置：主屏幕的 `availableGeometry()`，因此给任务栏留出空间；它不出现在
-  任务栏中；
+- 窗口标志：`Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint`，
+  并设置 `WA_TranslucentBackground` 和 `WA_ShowWithoutActivating`；
+- 几何位置：白板模式使用主屏幕的 `availableGeometry()`，桌面模式使用整个
+  `geometry()`（全屏透明覆盖层）；不显示任务栏按钮；
+- 桌面状态的背景由 `QtCanvasRenderer` 清成 `QColor(0, 0, 0, 1)` 而不是完全
+  alpha=0：Windows 分层窗口会对透明像素做命中测试，alpha=1 才能让批注状态在
+  透明区域也接收鼠标，同时又基本不可见；
 - 每一页是一个页面容器，里面放一个 `CanvasWidget`。每个 `CanvasWidget` 持有
   自己的核心控制器、文档、撤销栈、视口和 tile 渲染状态；
 - 初始只有一页；`addPage()` 创建新页面，`selectPage()` 切换当前页；
 - 当前页变化时通知 `AppController`，由后者更新页面文字、工具按钮和选项；
-- `CanvasWidget` 增加 `brush()` / `setBrush()` 门面，供 `AppController` 统一
-  设置所有页面的笔刷；橡皮宽度也通过其控制器设置。
+- `CanvasWidget` 增加 `brush()` / `setBrush()` 门面，以及多指模式与透明背景 /
+  穿透状态的门面，供 `AppController` 统一设置所有页面；
+- `setDesktopOverlay(overlay, clickThrough)` 会：
+  - 切换几何位置（工作区 vs 全屏）和每个画布的透明背景；
+  - 通过 `platform::setWindowClickThrough()` 增删
+    `WS_EX_TRANSPARENT`，实现鼠标穿透；
+  - 在透明背景下隐藏画布操作提示；穿透状态清掉面积擦悬停预览，避免残留。
 
 多页的实现放在 Qt 层，因为每一页对应一个独立的画布控件和渲染器；核心层仍保持
 单文档语义，不引入页面列表。
@@ -108,10 +120,14 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 - 上半部分由当前工具决定：
   - 笔：`PenOptionsWidget`（7 色 + 调色盘、透明滑条、粗细滑条）；
   - 面积擦 / 线擦：`EraserOptionsWidget`（粗细、面积擦 / 线擦 checkbox、清空）；
+  - 调整：显示“单指平移 · 双指缩放旋转”提示；
 - 白板模式下额外显示模式滑块；多页模式下显示
   `← 1/2 页面 →` 页面行；
 - 桌面指针模式下上半部分全部隐藏，下半部分只显示软件图标、鼠标、笔、工具、隐藏；
 - 桌面批注模式下上半部分恢复，下半部分恢复完整工具条，但隐藏“退出白板”；
+- 透明桌面状态下的覆盖层鼠标穿透由 `WhiteboardWindow` / 平台层控制，工具栏
+  本身始终是一个独立置顶窗口，所以在穿透状态下仍然可以点击工具栏；
+- `retranslateUi()` 负责在语言切换后刷新工具栏文字、工具提示和各类选项文本；
 - 工具栏所有按钮和复选框都设 `Qt::NoFocus`，鼠标点击后尽量把键盘焦点留在画布上，
   画布的 `Ctrl+Z` / `Ctrl+Y` 快捷键继续有效；
 - 拖动：在软件图标上安装事件过滤器，记录按下时的全局坐标，移动时对顶层工具栏调用
@@ -161,19 +177,31 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
 - 清空按钮效果等同于下方清空按钮，启用状态同步；
 - 线擦模式禁用宽度控件。
 
-### 桌面模式 UI 预览
+### 桌面模式与透明覆盖层
 
-`WorkspaceMode` 的语义在阶段 3 如下：
+`WorkspaceMode` 的语义：
 
-- `Whiteboard`：显示白板和完整工具栏，位置靠近工作区底部；
-- `DesktopPointer`：隐藏白板，显示简化工具栏并上移；
-- `DesktopAnnotating`：显示白板和完整工具栏，点“鼠标”回到
-  `DesktopPointer`，但当前白板仍然是不透明的，鼠标不会穿透。
+- `Whiteboard`：不透明白底，占满工作区，显示完整工具栏，位置靠近工作区底部；
+- `DesktopPointer`：同一次全屏透明覆盖层，鼠标穿透，显示简化工具栏并上移；
+  不抢走下层窗口的激活；已有笔迹仍然显示在桌面上；
+- `DesktopAnnotating`：全屏透明覆盖层，关闭穿透并接收输入，显示完整工具栏；
+  点“鼠标”回到 `DesktopPointer`，点“笔”从 `DesktopPointer` 回来。
 
-阶段 3 不做真正的 Windows 透明覆盖层和鼠标穿透；`DesktopPointer` /
-`DesktopAnnotating` 只是 UI 状态与窗口显隐的预览。托盘菜单“白板模式”可以把
-任意桌面预览状态切回 `Whiteboard`。阶段 4 会用平台能力替换这里的实现，同时保留
-工具栏的这些状态和按钮约定。
+实现要点：
+
+- 覆盖层与白板是同一个 `WhiteboardWindow`、同一组页面和同一份文档；切换模式
+  只是改变背景、几何、穿透和工具栏形态，不会丢内容；
+- 覆盖层始终 `WindowStaysOnTopHint`；穿透通过
+  `platform::setWindowClickThrough()` 增删 `WS_EX_TRANSPARENT`；
+- `WhiteboardWindow` 使用 `WA_TranslucentBackground`；`QtCanvasRenderer::clear()`
+  在覆盖层模式填充视觉上不可见但非零的 alpha（1/255），否则 Windows 分层窗口
+  会把完全透明区域当成鼠标穿透，批注状态就无法在空白处接收输入；
+- 工具栏是独立的置顶窗口，需要始终浮在覆盖层上面；`AppController` 在
+  `QApplication` 上的事件过滤器会在白板激活、鼠标 / 触摸 / 手写笔 / 滚轮落入
+  白板时调用 `toolbar_->raise()`；
+- 设置窗口、颜色对话框、页面菜单、托盘菜单都设置 `WindowStaysOnTopHint`；
+- 语言切换后也会把工具栏重新抬到覆盖层上面；
+- 全屏几何固定使用主屏幕，多显示器不在当前范围。
 
 ### 托盘、设置和窗口层级
 
@@ -181,17 +209,18 @@ Qt 控件类一律不使用 `Q_OBJECT` / AUTOMOC，而是用 Qt 自带控件加 
   `AppController` 的子对象；在 Windows 上可用时调用 `show()`；
 - 托盘菜单是 `QMenu`，包含：显示 / 隐藏主窗口、白板模式、设置、退出；
 - “显示 / 隐藏主窗口”切换的是浮动工具栏（主窗口）的显隐，不关闭白板；
-- 设置窗口是亲子浮动工具栏的简易 `QDialog`，只有占位说明和关闭按钮；
-  它设置了 `Qt::WindowStaysOnTopHint`，以便显示在当前置顶的白板之上；
+- 设置窗口是亲子浮动工具栏的简易 `QDialog`，包含语言下拉框、简短说明和关闭按钮；
+  它设置了 `Qt::WindowStaysOnTopHint`，以便显示在当前置顶的覆盖层之上；
 - 页面选择菜单、托盘菜单和颜色对话框也都设置 `WindowStaysOnTopHint`；
-- 两个主窗口都是 `Qt::Tool`，所以任务栏只保留托盘图标；白板使用工作区而不是
-  物理屏幕，因此任务栏和托盘在白板模式下也保持可见；
+- 两个主窗口都是 `Qt::Tool`，所以任务栏只保留托盘图标；白板模式使用工作区所以
+  任务栏可见，桌面模式使用全屏覆盖层并在鼠标状态下穿透，所以任务栏仍然可操作；
 - 白板和工具栏都是置顶窗口。Windows 在点击白板时会把白板抬到同一置顶层里的
   工具栏上面；`AppController` 在 `QApplication` 上安装事件过滤器，在白板被激活、
   白板内发生鼠标按下 / 双击、触摸开始、手写笔按下或滚轮事件时，都会重新调用
   `toolbar_->raise()`，让工具栏始终浮在白板上方。事件过滤器只检查事件目标是否
   位于白板窗口内，不会拦截或消费事件本身；
-- 真正的顶层穿透 / 覆盖层策略属于阶段 4，不在这里提前实现。
+- 平台穿透实现位于 `src/platform/win/WindowControlWin.cpp`，通过
+  `platform::NativeWindowHandle` 接收 Qt 的 `winId()`；核心层不知道 Windows API。
 
 Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`），这是系统行为；
 程序里的 `QSystemTrayIcon` 对象仍然存在且可用。
@@ -234,14 +263,23 @@ Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`）
   手势结束时统一 `invalidateAll()`，下一帧再按新分辨率重建位图。
 - 只要手势、活跃笔迹、橡皮拖拽或撤销宏还在进行，`undo()` / `redo()` /
   `clearDocument()` 就会被拒绝，避免在交互中途改坏历史。
+- 调整工具：鼠标左键 / 单指按下会开始一个平移会话，移动时直接改
+  `viewport_.transform()` 的平移；抬笔时用 `VelocityTracker` 估算速度并启动
+  平移惯性。调整工具不产生笔迹，也不使用橡皮宏；调整会话未结束时撤销 / 重做 /
+  清空会被拒绝。
 
-阶段 3 的模式滑块只改变页面 UI（单页 / 多页），不改变控制器的手势策略：两种
-模式下双指仍然是平移 + 缩放 + 旋转。多指同时书写属于阶段 4。
+模式滑块会把 `multiFingerWrite_` 同步给所有页面：
+
+- 单页“无限单页，多指移动”：当前行为不变，单指使用当前工具，双指进入
+  `TwoFingerGesture`；
+- 多页“多页切换，多指书写”：当前工具是笔 / 橡皮时，每个触点独立开始自己的
+  笔迹 / 橡皮会话，不进入双指手势；因此多指可同时书写 / 擦除，画布不会被双指
+  自动移动。调整工具仍然进入双指手势，用于缩放 / 旋转。
 
 笔工具双指平移的竖直锁定由 `TwoFingerGesture::PanConstraint` 控制：
 
-- 控制器目前给笔 / 橡皮工具传入 `SnapVerticalWithin10Degrees`；
-  以后“调整工具”应传 `PanConstraint::Free`，只有笔工具下的双指滑动启用锁定。
+- 控制器给笔 / 橡皮工具传入 `SnapVerticalWithin10Degrees`；
+  调整工具传入 `PanConstraint::Free`，不做竖直锁定。
 - 累计位移达到 8 个逻辑像素后判定一次方向；若与竖直线夹角 ≤ 10°
   （向上、向下都算），本次手势余下时间的平移只保留竖直分量。
 - 未满 8 像素的位移先暂存，判定时一次性补上；这样不会因为触控抖动在开头丢方向。
@@ -250,13 +288,13 @@ Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`）
 - 判定为竖直时，`TwoFingerGesture::end()` 会把松手速度的横向分量清零，
   因此接上的惯性也只沿竖直方向滑动。
 
-平台能力（Windows 透明覆盖层、鼠标穿透、托盘外面的系统级窗口层级等）尚未接入，
-将在阶段 4 通过 `platform/` 的纯 C++ 接口和 Win32 实现接入，不进入核心层和 UI
-状态机。阶段 3 只使用 Qt 的窗口标志完成托盘窗口 / 置顶 / 工作区定位。
+平台能力（Windows 透明覆盖层、鼠标穿透、托盘外面的系统级窗口层级等）通过
+`platform/` 的纯 C++ 接口和 `platform/win/` 实现接入，不进入核心层和 UI 状态机。
+当前只实现了鼠标穿透所需的窗口扩展样式切换。
 
 ## 橡皮（面积擦 / 线擦）
 
-`core/Tool.h` 定义当前单指针工具：`Pen`、`EraserArea`、`EraserLine`。
+`core/Tool.h` 定义当前单指针工具：`Pen`、`EraserArea`、`EraserLine`、`Adjust`。
 工具在 pointer down 时决定本次交互；面积擦拖拽期间会固定当时的工具和宽度，
 所以中途切换工具不会改变正在进行的擦除。线擦不使用橡皮宽度。
 
@@ -328,8 +366,8 @@ Windows 11 可能把新注册的托盘图标放进任务栏的溢出区（`^`）
 - 宏为空（没擦到任何东西）时不产生历史项，也不清空可重做分支；
 - 执行新命令会清掉 redo 分支；宏打开期间拒绝 undo / redo。
 
-`clearDocument()`、`undo()`、`redo()` 都是控制器 API；阶段 3 的浮动工具栏直接
-复用它们。多页时每一页各自持有一份撤销栈，工具栏按钮只反映当前页的状态。
+`clearDocument()`、`undo()`、`redo()` 都是控制器 API；浮动工具栏直接复用它们。
+多页时每一页各自持有一份撤销栈，工具栏按钮只反映当前页的状态。
 
 ## 变换与视口
 
@@ -394,13 +432,15 @@ tile 大小是 256（`core::kTileSize`）：
 ## i18n 与 SECTL
 
 - UI 文本通过 `i18n::Key` 获取，中文和英文两列成对维护；Qt 层使用
-  `qt/QtI18n.h` 统一转换。当前默认中文，语言切换在阶段 4 接入。
-- 阶段 3 新增了工具按钮、托盘菜单、设置窗口、模式滑块和页面导航的 key；
-  两列同步维护。页面数据里的“第 N 页”由格式化函数生成。
+  `qt/QtI18n.h` 统一转换。当前语言由 `i18n::currentLanguage()` 保存，默认中文。
+- 设置窗口的语言下拉框调用 `i18n::setLanguage()`；`AppController::setLanguage()`
+  随后刷新工具栏、画布提示、托盘菜单和设置窗口文本。选项控件提供
+  `retranslateUi()` 更新标签、checkbox 和 tooltip；页面数字通过格式化 key 生成。
+- 新增了调整工具、语言设置和相关 tooltip 的中英文文本。
 - SECTL / 云同步不在今天范围内。将来若接入，应作为 UI / 装配层之外的可选模块，
   不得写进 `core`。
 
-## 测试与阶段 3 的已知取舍
+## 测试与已知取舍
 
 `tests/core_tests.cpp` 是纯 C++ 测试，覆盖：`Transform2D` 锚点不变性、
 `ActiveStroke` 分块与压平、`VelocityTracker`、`Inertia`、tile 坐标与脏状态、
@@ -411,29 +451,32 @@ tile 大小是 256（`core::kTileSize`）：
 线擦的指针尖端 / 可见笔宽容差 / 线段命中与整笔删除、线擦不受橡皮粗细影响、
 `Document::replaceRange` 的顺序保持、命令宏与 redo 分支清理、
 撤销 / 重做画笔、面积擦、线擦、清空后的完整状态恢复。
+阶段 4 新增了调整工具的单指 / 触摸平移、平移不产生笔迹，以及多指书写模式下
+两个触点各自产生笔迹、不触发双指平移的检查。
 
-阶段 3 的 UI 集成（工具切换和选项同步、清空 / 历史状态、多页创建与页面选择、
-桌面模式状态转换、托盘菜单回调、拖动、窗口标志、颜色 / 设置对话框的置顶）
-通过临时的 Qt 探针程序验证过；这个探针依赖真实 Qt 桌面平台，不属于持久化
-测试套件。持久化测试仍然只有不依赖 Qt 的 `lc_core_tests`。
+阶段 4 的 UI 集成（透明覆盖层的窗口 alpha / 穿透、点笔和点鼠标的状态切换、
+`WindowFromPoint` 命中测试、调整工具鼠标拖动、语言切换即时刷新、工具栏简化后的
+尺寸）通过临时的 Qt 探针程序在真实 Windows 桌面上验证过；这个探针依赖真实 Qt
+桌面平台，不属于持久化测试套件。持久化测试仍然只有不依赖 Qt 的
+`lc_core_tests`。
 
 已知取舍：
 
-- 白板窗口和浮动工具栏目前都使用 `Qt::Tool` + `WindowStaysOnTopHint`，白板
-  使用主屏幕的工作区几何，因此白板模式也保留任务栏和托盘；阶段 4 的透明覆盖层
-  会重新定义桌面模式下的窗口层级和穿透，但白板模式仍需要保留托盘入口；
+- 白板窗口和浮动工具栏都使用 `Qt::Tool` + `WindowStaysOnTopHint`；白板模式使用
+  主屏幕的工作区几何，桌面模式使用全屏透明覆盖层，因此白板模式保留任务栏和托盘；
 - 工具栏的“白板模式默认贴近底部、桌面模式上移一个任务栏高度”按工作区计算；
-  这与阶段 4 覆盖层的真实位置不同，但保证了阶段 3 托盘可用；
+- 桌面覆盖层为了命中测试在透明模式填入了 1/255 的黑色 alpha；肉眼不可见，
+  但这意味着覆盖层不是严格意义的“全透明”。如果以后要完全 alpha=0 且仍能
+  在空白处落笔，需要改用不依赖像素命中测试的输入方案；
+- 覆盖层全屏使用主屏幕，暂不支持多屏；鼠标穿透使用 Windows 的
+  `WS_EX_TRANSPARENT`，在其它平台的 fallback 目前不做穿透；
 - 笔的颜色和不透明度、宽度范围（及 7 个预设色）是阶段 3 的实现选择；
   `透明` 标签采用“值越大越不透明”的语义，并在工具提示中说明；
 - 笔宽度是内容坐标，面积擦宽度是屏幕逻辑像素，两者单位不同；
 - 笔调色盘使用非原生的 `QColorDialog` 并强制置顶，以避免被白板窗口挡住；
   它不修改透明度；
-- 桌面模式只是 UI 预览：白板在批注状态仍然不透明、鼠标不会穿透；透明覆盖层、
-  多指书写和调整工具都属于阶段 4；
-- 模式滑块只改变页面 UI 与页面导航，不改变当前的双指手势；多指同时书写尚未实现；
-- 设置面板是占位说明，页面删除入口未加入（规格没有要求）；
-- 套索选、调整、数学绘图、打开文件、工具、隐藏目前是占位按钮；
+- 设置面板目前只有语言切换，语言不持久化；页面删除入口未加入（规格没有要求）；
+- 套索选、数学绘图、打开文件、工具、隐藏目前是占位按钮；
 - 面积擦足迹的宽高比固定为所提供黑板擦图片的 38:56；“粗细”控制宽度，高度按比例推导。
   如果以后更换图片比例或需要独立控制宽高，需要同时改资源和
   `kAreaEraserHeightOverWidth`；
@@ -444,10 +487,8 @@ tile 大小是 256（`core::kTileSize`）：
 - 撤销历史没有数量上限，也不做 LRU 淘汰；当前每个笔迹命令会复制受影响笔迹的数据，
   对课堂 Demo 的规模足够；
 - 缩放 / 旋转的惯性不做；
-- 触屏双指同时书写尚未实现；目前第二根手指会先结束当前单指笔迹 / 橡皮拖拽，
-  然后视为进入双指移动手势；
 - 竖直锁定只使用手势起始阶段的 8 像素位移判定一次，之后锁定到本次手势结束；
-  不做水平锁定；
+  不做水平锁定；调整工具不做竖直锁定；
 - 没有 tile LRU 淘汰；极端大量笔迹时单个 tile 的重建会遍历所有已完成笔迹的 bbox；
 - 旋转后的缓存位图使用平滑采样，极端角度下会出现轻微软化；
 - 最大缩放 8x、tile 位图分辨率上限 6 像素 / 内容单位，是为了控制内存。

@@ -12,7 +12,7 @@ namespace lc::core {
 class TwoFingerGesture {
 public:
     // 双指平移的约束方式：
-    // - Free：自由二维平移（以后的“调整工具”应使用这一种）；
+    // - Free：自由二维平移（调整工具使用这一种）；
     // - SnapVerticalWithin10Degrees：笔工具下的双指滑动，方向接近竖直时锁定竖直。
     enum class PanConstraint {
         Free,

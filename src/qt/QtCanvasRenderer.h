@@ -24,6 +24,7 @@ public:
 
     void beginFrame(const core::Viewport& viewport, double pixelsPerContentUnit) override;
     void clear() override;
+    void setTransparentBackground(bool transparent) override;
     void rebuildTile(
         const core::TileKey& tile,
         const std::vector<const core::Stroke*>& strokes) override;
@@ -41,6 +42,7 @@ private:
     QWidget* target_ = nullptr;
     std::unique_ptr<QPainter> painter_;
     double rasterScale_ = 1.0;
+    bool transparentBackground_ = false;
     std::unordered_map<core::TileKey, QPixmap, core::TileKeyHash> tiles_;
 };
 

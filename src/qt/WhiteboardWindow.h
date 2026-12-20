@@ -28,6 +28,10 @@ public:
     // 当前页不是最后一页时切到下一页；已是最后一页时创建并切到一个新页面。
     bool nextOrCreatePage();
 
+    // 桌面模式：透明全屏覆盖层；clickThrough 时让鼠标穿过覆盖层。
+    void setDesktopOverlay(bool overlay, bool clickThrough);
+    void retranslateUi();
+
     std::function<void()> onPageChanged;
     std::function<void()> onCurrentCanvasStateChanged;
 
@@ -38,6 +42,8 @@ private:
 
     QStackedWidget* stack_ = nullptr;
     std::vector<CanvasWidget*> pages_;
+    bool overlayMode_ = false;
+    bool clickThrough_ = false;
 };
 
 } // namespace lc::qt

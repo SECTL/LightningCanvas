@@ -12,12 +12,14 @@
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLayout>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QScreen>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -130,9 +132,13 @@ void FloatingToolbar::buildUi() {
     penOptions_->setObjectName(QStringLiteral("penOptions"));
     eraserOptions_ = new EraserOptionsWidget(optionsHost);
     eraserOptions_->setObjectName(QStringLiteral("eraserOptions"));
+    adjustHint_ = new QLabel(uiText(i18n::Key::AdjustHint), optionsHost);
+    adjustHint_->setObjectName(QStringLiteral("adjustOptions"));
+    adjustHint_->setAlignment(Qt::AlignCenter);
     optionsLayout->addStretch(1);
     optionsLayout->addWidget(penOptions_);
     optionsLayout->addWidget(eraserOptions_);
+    optionsLayout->addWidget(adjustHint_);
     optionsLayout->addStretch(1);
 
     penOptions_->onColorChanged = [this](const QColor& color) {
@@ -264,8 +270,8 @@ void FloatingToolbar::buildUi() {
     adjustButton_ = makeButton(
         uiText(i18n::Key::ToolAdjust),
         QStringLiteral("toolAdjust"),
-        false,
-        uiText(i18n::Key::PlaceholderTooltip));
+        true,
+        uiText(i18n::Key::AdjustHint));
     penButton_ = makeButton(
         uiText(i18n::Key::ToolPen),
         QStringLiteral("toolPen"),
@@ -355,6 +361,11 @@ void FloatingToolbar::buildUi() {
     connect(penButton_, &QToolButton::clicked, this, [this]() {
         if (onToolSelected) {
             onToolSelected(core::Tool::Pen);
+        }
+    });
+    connect(adjustButton_, &QToolButton::clicked, this, [this]() {
+        if (onToolSelected) {
+            onToolSelected(core::Tool::Adjust);
         }
     });
     connect(areaButton_, &QToolButton::clicked, this, [this]() {
@@ -588,6 +599,9 @@ void FloatingToolbar::setWorkspaceMode(WorkspaceMode mode) {
     updateVisibility();
     updateToolUi();
     refreshGeometry();
+    // 可见性变化后布局请求有时会晚一拍；再排一次几何刷新，避免简化工具栏
+    // 短暂保留完整工具栏的宽度。
+    QTimer::singleShot(0, this, [this]() { refreshGeometry(); });
 }
 
 void FloatingToolbar::setActiveTool(core::Tool tool) {
@@ -636,6 +650,47 @@ void FloatingToolbar::setEraserWidth(int width) {
     eraserOptions_->setWidth(width);
 }
 
+void FloatingToolbar::retranslateUi() {
+    setWindowTitle(uiText(i18n::Key::MainWindowTitle));
+    appIconButton_->setToolTip(uiText(i18n::Key::DragToolbarTooltip));
+
+    mouseButton_->setText(uiText(i18n::Key::ToolMouse));
+    mouseButton_->setToolTip(uiText(i18n::Key::DesktopPointerTooltip));
+    lassoButton_->setText(uiText(i18n::Key::ToolLasso));
+    lassoButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    adjustButton_->setText(uiText(i18n::Key::ToolAdjust));
+    adjustButton_->setToolTip(uiText(i18n::Key::AdjustHint));
+    penButton_->setText(uiText(i18n::Key::ToolPen));
+    areaButton_->setText(uiText(i18n::Key::EraserArea));
+    lineButton_->setText(uiText(i18n::Key::EraserLine));
+    clearButton_->setText(uiText(i18n::Key::Clear));
+    undoButton_->setText(uiText(i18n::Key::Undo));
+    redoButton_->setText(uiText(i18n::Key::Redo));
+    mathButton_->setText(uiText(i18n::Key::ToolMathDraw));
+    mathButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    openFileButton_->setText(uiText(i18n::Key::ToolOpenFile));
+    openFileButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    toolsButton_->setText(uiText(i18n::Key::ToolTools));
+    toolsButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+    exitButton_->setText(uiText(i18n::Key::ToolExitWhiteboard));
+    exitButton_->setToolTip(uiText(i18n::Key::ExitWhiteboardTooltip));
+    hideButton_->setText(uiText(i18n::Key::ToolHide));
+    hideButton_->setToolTip(uiText(i18n::Key::PlaceholderTooltip));
+
+    previousPageButton_->setToolTip(uiText(i18n::Key::PagePrevious));
+    nextPageButton_->setToolTip(uiText(i18n::Key::PageNextNew));
+    pageButton_->setToolTip(uiText(i18n::Key::PageSelect));
+    singlePageLabel_->setText(uiText(i18n::Key::ModeSinglePage));
+    multiPageLabel_->setText(uiText(i18n::Key::ModeMultiPage));
+    adjustHint_->setText(uiText(i18n::Key::AdjustHint));
+
+    penOptions_->retranslateUi();
+    eraserOptions_->retranslateUi();
+    setPageInfo(currentPage_, pageCount_);
+    updateModeLabelStyles();
+    refreshGeometry();
+}
+
 void FloatingToolbar::updateVisibility() {
     const bool whiteboard = workspaceMode_ == WorkspaceMode::Whiteboard;
     const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
@@ -667,11 +722,13 @@ void FloatingToolbar::updateToolUi() {
     const bool showToolSelection = !pointerOnly;
 
     penButton_->setChecked(showToolSelection && activeTool_ == core::Tool::Pen);
+    adjustButton_->setChecked(showToolSelection && activeTool_ == core::Tool::Adjust);
     areaButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserArea);
     lineButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserLine);
 
     penOptions_->setVisible(activeTool_ == core::Tool::Pen);
     eraserOptions_->setVisible(core::isEraserTool(activeTool_));
+    adjustHint_->setVisible(activeTool_ == core::Tool::Adjust);
     if (core::isEraserTool(activeTool_)) {
         eraserOptions_->setMode(activeTool_);
     }
@@ -693,10 +750,14 @@ void FloatingToolbar::updateModeLabelStyles() {
 void FloatingToolbar::updateToolButtonIcons() {
     const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
     const bool penActive = !pointerOnly && activeTool_ == core::Tool::Pen;
+    const bool adjustActive = !pointerOnly && activeTool_ == core::Tool::Adjust;
     const bool areaActive = !pointerOnly && activeTool_ == core::Tool::EraserArea;
     const bool lineActive = !pointerOnly && activeTool_ == core::Tool::EraserLine;
 
     penButton_->setIcon(makeIcon(ToolIcon::Pen, penActive ? kActiveIconColor : kNormalIconColor));
+    adjustButton_->setIcon(makeIcon(
+        ToolIcon::Adjust,
+        adjustActive ? kActiveIconColor : kNormalIconColor));
     areaButton_->setIcon(makeIcon(
         ToolIcon::EraserArea,
         areaActive ? kActiveIconColor : kNormalIconColor));
@@ -706,8 +767,9 @@ void FloatingToolbar::updateToolButtonIcons() {
 }
 
 void FloatingToolbar::refreshGeometry() {
-    if (layout()) {
-        layout()->activate();
+    if (QLayout* toolbarLayout = layout()) {
+        toolbarLayout->invalidate();
+        toolbarLayout->activate();
     }
 
     const QRect before = geometry();

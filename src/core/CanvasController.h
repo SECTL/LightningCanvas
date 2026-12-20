@@ -9,6 +9,7 @@
 #include "core/Tool.h"
 #include "core/TwoFingerGesture.h"
 #include "core/UndoStack.h"
+#include "core/VelocityTracker.h"
 #include "core/Viewport.h"
 
 #include <array>
@@ -20,8 +21,9 @@
 namespace lc::core {
 
 // 白板交互状态机（纯 C++）：
-// - 单指 / 鼠标 / 笔：按当前工具（笔 / 面积擦 / 线擦）操作；
-// - 第二根手指按下：先提交当前笔迹 / 结束橡皮拖拽，再进入双指手势；
+// - 单指 / 鼠标 / 笔：按当前工具（笔 / 面积擦 / 线擦 / 调整）操作；
+// - 第二根手指按下：单页多指移动模式下先提交当前笔迹 / 结束橡皮拖拽，再进入
+//   双指手势；多页多指书写模式下笔 / 橡皮的每个触点独立操作，不进入双指手势；
 // - 双指：平移 + 缩放 + 旋转；笔工具下的近竖直双指平移锁定竖直；
 // - 松手后平移惯性；近竖直锁定的手势，惯性也只沿竖直方向；
 // - 任何按下都会立即停止正在进行的惯性；
@@ -40,6 +42,10 @@ public:
 
     Tool tool() const { return tool_; }
     void setTool(Tool tool) { tool_ = tool; }
+
+    // 多页模式滑块的“多指书写”状态：笔 / 橡皮下每个触点独立落笔，不进入双指手势。
+    void setMultiFingerWriteMode(bool enabled) { multiFingerWrite_ = enabled; }
+    bool multiFingerWriteMode() const { return multiFingerWrite_; }
 
     // 橡皮宽度使用屏幕逻辑像素；命中判定时会按当前缩放转换到内容坐标。
     double eraserWidthScreen() const { return eraserWidthScreen_; }
@@ -102,6 +108,11 @@ private:
     void finishActiveErases();
     void applyEraseStep(EraseSession& session, const Vec2& toScreen);
 
+    void beginAdjust(const PointerEvent& event);
+    void updateAdjust(const PointerEvent& event);
+    void finishAdjust(PointerId pointerId, double timeSeconds, bool allowInertia);
+    void finishActiveAdjust();
+
     void handleTouchDown(const PointerEvent& event);
     void handleTouchMove(const PointerEvent& event);
     void handleTouchUp(const PointerEvent& event);
@@ -126,6 +137,12 @@ private:
     std::unordered_map<PointerId, ActiveStroke> activeStrokes_;
     std::unordered_map<PointerId, double> strokeStartSeconds_;
     std::unordered_map<PointerId, EraseSession> eraseSessions_;
+
+    bool multiFingerWrite_ = false;
+    bool adjustActive_ = false;
+    PointerId adjustPointer_ = 0;
+    Vec2 lastAdjustScreen_;
+    VelocityTracker adjustVelocity_;
 
     std::map<PointerId, Vec2> touchPositions_;
     std::array<PointerId, 2> gesturePointers_{0, 0};

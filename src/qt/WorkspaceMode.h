@@ -2,11 +2,10 @@
 
 namespace lc::qt {
 
-// 阶段 3 的界面状态：
-// - Whiteboard：白板模式；
-// - DesktopPointer：桌面模式的鼠标/穿透预览状态（简化工具栏）；
-// - DesktopAnnotating：桌面模式的批注状态（完整工具栏）。
-// 真正的透明覆盖层和鼠标穿透在阶段 4 接入。
+// 当前界面状态：
+// - Whiteboard：白底白板模式（完整工具栏、白板专属选项）；
+// - DesktopPointer：桌面鼠标状态（简化工具栏，透明覆盖层鼠标穿透）；
+// - DesktopAnnotating：桌面批注状态（完整工具栏，透明覆盖层接收输入）。
 enum class WorkspaceMode {
     Whiteboard,
     DesktopPointer,

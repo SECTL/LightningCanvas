@@ -32,6 +32,7 @@ public:
     void setColor(const QColor& color);
     void setOpacity(int opacity);
     void setWidth(int width);
+    void retranslateUi();
 
     std::function<void(const QColor&)> onColorChanged;
     std::function<void(int)> onOpacityChanged;

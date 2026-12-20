@@ -25,6 +25,9 @@ public:
     // 用背景色清空整个目标区域。
     virtual void clear() = 0;
 
+    // 桌面透明覆盖层需要把目标区域清成透明，而不是不透明的白色。
+    virtual void setTransparentBackground(bool transparent) = 0;
+
     // 重建一个 tile 的位图并立即画到当前帧。strokes 为与该 tile 相交的笔迹。
     virtual void rebuildTile(
         const core::TileKey& tile,
