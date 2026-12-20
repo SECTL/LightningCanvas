@@ -77,7 +77,7 @@ QToolButton* FloatingToolbar::makeButton(
     button->setText(text);
     button->setObjectName(objectName);
     button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    button->setIconSize(QSize(26, 26));
+    button->setIconSize(QSize(32, 32));
     button->setCheckable(checkable);
     button->setAutoRaise(true);
     button->setFocusPolicy(Qt::NoFocus);
@@ -685,7 +685,7 @@ void FloatingToolbar::buildToolsPanel() {
         button->setToolTip(uiText(key));
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIcon(makeIcon(icon, color));
-        button->setIconSize(QSize(26, 26));
+        button->setIconSize(QSize(32, 32));
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
         button->setCursor(Qt::PointingHandCursor);
