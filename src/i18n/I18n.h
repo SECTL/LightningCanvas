@@ -13,6 +13,15 @@ enum class Language {
 enum class Key {
     MainWindowTitle,
     CanvasHint,
+    ToolPen,
+    ToolEraser,
+    EraserWidth,
+    EraserMode,
+    EraserArea,
+    EraserLine,
+    Clear,
+    Undo,
+    Redo,
 };
 
 // 阶段 0 默认中文；阶段 4 接入语言切换时，由 UI 传入当前 Language。

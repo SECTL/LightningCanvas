@@ -8,10 +8,13 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
+class QEvent;
 class QKeyEvent;
 class QMouseEvent;
+class QPainter;
 class QPaintEvent;
 class QResizeEvent;
 class QTouchEvent;
@@ -30,10 +33,26 @@ public:
     explicit CanvasWidget(QWidget* parent = nullptr);
     ~CanvasWidget() override;
 
+    core::Tool tool() const { return controller_.tool(); }
+    void setTool(core::Tool tool);
+    double eraserWidthScreen() const { return controller_.eraserWidthScreen(); }
+    void setEraserWidthScreen(double width);
+
+    bool canUndo() const { return controller_.canUndo(); }
+    bool canRedo() const { return controller_.canRedo(); }
+    bool undo();
+    bool redo();
+    bool clearDocument();
+    bool hasCommittedStrokes() const { return controller_.hasCommittedStrokes(); }
+
+    // 工具、历史或内容状态变化时通知外层工具栏刷新按钮状态。
+    std::function<void()> onStateChanged;
+
 protected:
     bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -45,6 +64,9 @@ private:
     void stepInertia();
     void syncInertiaTimer();
     void drawHintOverlay();
+    void drawEraserPreview();
+    void updateMouseCursor();
+    void notifyStateChanged();
     double nowSeconds() const;
 
     core::CanvasController controller_;
@@ -53,6 +75,9 @@ private:
     QTimer inertiaTimer_;
     QElapsedTimer clock_;
     QElapsedTimer inertiaClock_;
+
+    bool hoverValid_ = false;
+    QPointF hoverPosition_;
 
     // 鼠标右键 / 中键拖动平移（双指手势的调试替代方式）。
     bool mousePanning_ = false;

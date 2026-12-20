@@ -28,6 +28,7 @@ struct Vec2 {
     }
 
     double length() const { return std::hypot(x, y); }
+    double lengthSquared() const { return x * x + y * y; }
 };
 
 inline Vec2 operator*(double scalar, const Vec2& value) {

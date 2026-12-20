@@ -1,8 +1,12 @@
 #include "core/CanvasController.h"
 
+#include "core/DocumentPatchCommand.h"
+#include "core/Eraser.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -34,6 +38,43 @@ void CanvasController::setViewportSize(double width, double height) {
     viewport_.setScreenSize(width, height);
 }
 
+void CanvasController::setEraserWidthScreen(double width) {
+    if (std::isfinite(width)) {
+        eraserWidthScreen_ = std::clamp(width, 1.0, 512.0);
+    }
+}
+
+bool CanvasController::undo() {
+    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+        || undoStack_.macroActive()) {
+        return false;
+    }
+    return undoStack_.undo(document_, tileCache_);
+}
+
+bool CanvasController::redo() {
+    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+        || undoStack_.macroActive()) {
+        return false;
+    }
+    return undoStack_.redo(document_, tileCache_);
+}
+
+bool CanvasController::clearDocument() {
+    if (gestureActive_ || !activeStrokes_.empty() || !eraseSessions_.empty()
+        || undoStack_.macroActive()) {
+        return false;
+    }
+    if (document_.strokes().empty()) {
+        return false;
+    }
+
+    auto command = std::make_unique<DocumentPatchCommand>();
+    command->appendOperation(0, document_.strokes(), {});
+    undoStack_.execute(std::move(command), document_, tileCache_);
+    return true;
+}
+
 void CanvasController::handlePointerDown(const PointerEvent& event) {
     // 不管是手指还是鼠标：按下即停止惯性。这一下只负责“按住”，
     // 不立刻落笔，避免用户想按停画布时留下一个多余的点。
@@ -48,7 +89,7 @@ void CanvasController::handlePointerDown(const PointerEvent& event) {
     }
 
     if (inertiaSuppressedPointers_.find(event.id) == inertiaSuppressedPointers_.end()) {
-        beginStroke(event);
+        startPointerTool(event);
     }
 }
 
@@ -57,7 +98,7 @@ void CanvasController::handlePointerMove(const PointerEvent& event) {
         handleTouchMove(event);
         return;
     }
-    appendPoint(event);
+    continuePointerTool(event);
 }
 
 void CanvasController::handlePointerUp(const PointerEvent& event) {
@@ -66,7 +107,11 @@ void CanvasController::handlePointerUp(const PointerEvent& event) {
         return;
     }
 
-    finishStroke(event.id);
+    if (activeStrokes_.find(event.id) != activeStrokes_.end()) {
+        finishStroke(event.id);
+    } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
+        finishEraseAt(event.id, event.position);
+    }
     inertiaSuppressedPointers_.erase(event.id);
 }
 
@@ -105,6 +150,9 @@ void CanvasController::flushDeferredTouchGesture() {
 }
 
 void CanvasController::cancelAllPointers() {
+    // 已经产生的擦除属于用户已经完成的现场修改，不能因为取消事件丢掉；
+    // 先把橡皮宏收尾，再丢弃未完成的笔迹。
+    finishActiveErases();
     gestureActive_ = false;
     pendingInertiaValid_ = false;
     touchPositions_.clear();
@@ -120,6 +168,26 @@ void CanvasController::cancelAllPointers() {
         tileScaleDirty_ = false;
     }
     vectorFallback_ = false;
+}
+
+void CanvasController::startPointerTool(const PointerEvent& event) {
+    switch (tool_) {
+    case Tool::Pen:
+        beginStroke(event);
+        break;
+    case Tool::EraserArea:
+    case Tool::EraserLine:
+        beginErase(event);
+        break;
+    }
+}
+
+void CanvasController::continuePointerTool(const PointerEvent& event) {
+    if (activeStrokes_.find(event.id) != activeStrokes_.end()) {
+        appendPoint(event);
+    } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
+        updateErase(event);
+    }
 }
 
 void CanvasController::beginStroke(const PointerEvent& event) {
@@ -157,8 +225,9 @@ void CanvasController::finishStroke(PointerId pointerId) {
     activeStrokes_.erase(active);
     strokeStartSeconds_.erase(pointerId);
 
-    tileCache_.markDirtyForStroke(stroke);
-    document_.addStroke(std::move(stroke));
+    auto command = std::make_unique<DocumentPatchCommand>();
+    command->appendOperation(document_.strokes().size(), {}, {std::move(stroke)});
+    undoStack_.execute(std::move(command), document_, tileCache_);
 }
 
 void CanvasController::finishActiveStrokes() {
@@ -171,6 +240,97 @@ void CanvasController::finishActiveStrokes() {
     }
     for (PointerId pointerId : activeIds) {
         finishStroke(pointerId);
+    }
+}
+
+void CanvasController::beginErase(const PointerEvent& event) {
+    if (!isEraserTool(tool_) || eraseSessions_.find(event.id) != eraseSessions_.end()) {
+        return;
+    }
+
+    if (eraseSessions_.empty()) {
+        undoStack_.beginMacro();
+    }
+
+    EraseSession session;
+    session.tool = tool_;
+    session.lastScreenPosition = event.position;
+    session.widthScreen = eraserWidthScreen_;
+
+    const auto [it, inserted] = eraseSessions_.emplace(event.id, session);
+    (void)inserted;
+    applyEraseStep(it->second, event.position);
+}
+
+void CanvasController::updateErase(const PointerEvent& event) {
+    const auto session = eraseSessions_.find(event.id);
+    if (session == eraseSessions_.end()) {
+        return;
+    }
+    applyEraseStep(session->second, event.position);
+}
+
+void CanvasController::finishEraseAt(PointerId pointerId, const Vec2& screenPosition) {
+    const auto session = eraseSessions_.find(pointerId);
+    if (session == eraseSessions_.end()) {
+        return;
+    }
+
+    applyEraseStep(session->second, screenPosition);
+    eraseSessions_.erase(session);
+    if (eraseSessions_.empty()) {
+        undoStack_.endMacro();
+    }
+}
+
+void CanvasController::finishActiveErases() {
+    if (eraseSessions_.empty()) {
+        return;
+    }
+    eraseSessions_.clear();
+    undoStack_.endMacro();
+}
+
+void CanvasController::applyEraseStep(EraseSession& session, const Vec2& toScreen) {
+    const Vec2 fromScreen = session.lastScreenPosition;
+    session.lastScreenPosition = toScreen;
+
+    auto command = std::make_unique<DocumentPatchCommand>();
+    const std::vector<Stroke>& strokes = document_.strokes();
+    const Transform2D& transform = viewport_.transform();
+
+    if (session.tool == Tool::EraserArea) {
+        // 从后往前处理，保证多笔同时受影响时记录的 index 不会互相挪位。
+        for (std::size_t i = strokes.size(); i-- > 0;) {
+            AreaEraseResult result = Eraser::eraseArea(
+                strokes[i],
+                transform,
+                fromScreen,
+                toScreen,
+                session.widthScreen);
+            if (!result.changed) {
+                continue;
+            }
+            for (Stroke& piece : result.pieces) {
+                piece.id = document_.allocateStrokeId();
+            }
+            command->appendOperation(i, {strokes[i]}, std::move(result.pieces));
+        }
+    } else if (session.tool == Tool::EraserLine) {
+        for (std::size_t i = strokes.size(); i-- > 0;) {
+            if (Eraser::lineHitsStroke(
+                    strokes[i],
+                    transform,
+                    fromScreen,
+                    toScreen,
+                    session.widthScreen)) {
+                command->appendOperation(i, {strokes[i]}, {});
+            }
+        }
+    }
+
+    if (!command->empty()) {
+        undoStack_.execute(std::move(command), document_, tileCache_);
     }
 }
 
@@ -204,7 +364,7 @@ void CanvasController::handleTouchDown(const PointerEvent& event) {
 
     if (!blockSingleTouchDrawing_
         && inertiaSuppressedPointers_.find(event.id) == inertiaSuppressedPointers_.end()) {
-        beginStroke(event);
+        startPointerTool(event);
     }
 }
 
@@ -227,7 +387,7 @@ void CanvasController::handleTouchMove(const PointerEvent& event) {
         return;
     }
 
-    appendPoint(event);
+    continuePointerTool(event);
 }
 
 void CanvasController::handleTouchUp(const PointerEvent& event) {
@@ -244,7 +404,11 @@ void CanvasController::handleTouchUp(const PointerEvent& event) {
         }
     }
 
-    finishStroke(event.id);
+    if (activeStrokes_.find(event.id) != activeStrokes_.end()) {
+        finishStroke(event.id);
+    } else if (eraseSessions_.find(event.id) != eraseSessions_.end()) {
+        finishEraseAt(event.id, event.position);
+    }
 
     if (touchPositions_.empty()) {
         blockSingleTouchDrawing_ = false;
@@ -274,13 +438,14 @@ void CanvasController::beginTwoFingerGesture(double timeSeconds) {
     const PointerId secondId = first->first;
     const Vec2 secondPosition = first->second;
 
-    // 第二根手指落下时先把正在写的笔迹压平提交，绝不取消；
-    // 然后才进入双指手势。
+    // 第二根手指落下时先把正在写的笔迹压平提交、把正在进行的橡皮拖拽收尾，
+    // 绝不取消已写 / 已擦内容；然后才进入双指手势。
+    finishActiveErases();
     finishActiveStrokes();
 
     gesturePointers_ = {firstId, secondId};
     touchGestureUpdatePending_ = false;
-    // 阶段 1 只有笔工具：双指滑动使用竖直锁定策略。
+    // 目前没有调整工具：笔 / 橡皮下的双指滑动使用竖直锁定策略。
     // 以后的“调整工具”应传 PanConstraint::Free，不启用这个锁定。
     twoFinger_.begin(
         firstPosition,

@@ -4,11 +4,14 @@
 #include "qt/QtI18n.h"
 
 #include <QColor>
+#include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPen>
 #include <QPaintEvent>
 #include <QResizeEvent>
 #include <QTouchEvent>
@@ -52,6 +55,7 @@ CanvasWidget::CanvasWidget(QWidget* parent)
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     setContextMenuPolicy(Qt::PreventContextMenu);
     setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
     setMinimumSize(480, 320);
 
     inertiaTimer_.setInterval(16);
@@ -63,6 +67,62 @@ CanvasWidget::CanvasWidget(QWidget* parent)
 }
 
 CanvasWidget::~CanvasWidget() = default;
+
+void CanvasWidget::setTool(core::Tool tool) {
+    controller_.setTool(tool);
+    updateMouseCursor();
+    update();
+    notifyStateChanged();
+}
+
+void CanvasWidget::setEraserWidthScreen(double width) {
+    controller_.setEraserWidthScreen(width);
+    if (core::isEraserTool(controller_.tool())) {
+        update();
+    }
+}
+
+bool CanvasWidget::undo() {
+    if (!controller_.undo()) {
+        return false;
+    }
+    update();
+    notifyStateChanged();
+    return true;
+}
+
+bool CanvasWidget::redo() {
+    if (!controller_.redo()) {
+        return false;
+    }
+    update();
+    notifyStateChanged();
+    return true;
+}
+
+bool CanvasWidget::clearDocument() {
+    if (!controller_.clearDocument()) {
+        return false;
+    }
+    update();
+    notifyStateChanged();
+    return true;
+}
+
+void CanvasWidget::notifyStateChanged() {
+    if (onStateChanged) {
+        onStateChanged();
+    }
+}
+
+void CanvasWidget::updateMouseCursor() {
+    if (core::isEraserTool(controller_.tool())) {
+        // 橡皮不显示系统箭头，由 drawEraserPreview() 画矩形/圆形黑板擦。
+        setCursor(Qt::BlankCursor);
+    } else {
+        unsetCursor();
+    }
+}
 
 double CanvasWidget::nowSeconds() const {
     return static_cast<double>(clock_.nsecsElapsed()) * 1e-9;
@@ -122,6 +182,7 @@ void CanvasWidget::handleTouchEvent(QTouchEvent* event) {
 
     controller_.endTouchFrame();
     syncInertiaTimer();
+    notifyStateChanged();
     update();
     event->accept();
 }
@@ -170,10 +231,12 @@ void CanvasWidget::paintEvent(QPaintEvent*) {
 
     renderer_->endFrame();
 
-    // 首次落笔前显示操作提示；开始书写后收起，避免遮挡演示内容。
-    if (controller_.document().strokes().empty()
-        && controller_.activeStrokes().empty()
-        && !controller_.isTouchGestureActive()) {
+    if (core::isEraserTool(controller_.tool())) {
+        drawEraserPreview();
+    } else if (controller_.document().strokes().empty()
+               && controller_.activeStrokes().empty()
+               && !controller_.isTouchGestureActive()) {
+        // 首次落笔前显示操作提示；开始书写后收起，避免遮挡演示内容。
         drawHintOverlay();
     }
 }
@@ -209,9 +272,41 @@ void CanvasWidget::drawHintOverlay() {
     painter.drawText(box.adjusted(10, 8, -10, -8), flags, text);
 }
 
+void CanvasWidget::drawEraserPreview() {
+    if (!hoverValid_ || !core::isEraserTool(controller_.tool())) {
+        return;
+    }
+
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const double width = std::max(1.0, controller_.eraserWidthScreen());
+    const QRectF rect(
+        hoverPosition_.x() - width * 0.5,
+        hoverPosition_.y() - width * 0.5,
+        width,
+        width);
+    painter.setPen(QPen(QColor(55, 55, 55, 210), 1.2));
+    painter.setBrush(QColor(120, 120, 120, 45));
+
+    if (controller_.tool() == core::Tool::EraserArea) {
+        painter.drawRect(rect);
+    } else {
+        painter.drawEllipse(rect);
+    }
+}
+
 void CanvasWidget::resizeEvent(QResizeEvent* event) {
     controller_.setViewportSize(width(), height());
     QWidget::resizeEvent(event);
+}
+
+void CanvasWidget::leaveEvent(QEvent* event) {
+    hoverValid_ = false;
+    QWidget::leaveEvent(event);
+    if (core::isEraserTool(controller_.tool())) {
+        update();
+    }
 }
 
 void CanvasWidget::mousePressEvent(QMouseEvent* event) {
@@ -248,6 +343,9 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
+    hoverValid_ = true;
+    hoverPosition_ = event->position();
+
     if (mousePanning_ && (event->buttons() & mousePanButton_)) {
         const QPointF position = event->position();
         controller_.panBy(toVec(position) - toVec(lastMousePanPosition_));
@@ -266,6 +364,9 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
+    if (core::isEraserTool(controller_.tool())) {
+        update();
+    }
     event->ignore();
 }
 
@@ -291,6 +392,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
         controller_.handlePointerUp(
             makeMouseEvent(core::PointerPhase::Up, event->position(), nowSeconds()));
         syncInertiaTimer();
+        notifyStateChanged();
         update();
         event->accept();
         return;
@@ -330,6 +432,17 @@ void CanvasWidget::wheelEvent(QWheelEvent* event) {
 }
 
 void CanvasWidget::keyPressEvent(QKeyEvent* event) {
+    if (event->matches(QKeySequence::Undo)) {
+        (void)undo();
+        event->accept();
+        return;
+    }
+    if (event->matches(QKeySequence::Redo)) {
+        (void)redo();
+        event->accept();
+        return;
+    }
+
     if (event->key() == Qt::Key_R && event->modifiers() == Qt::NoModifier) {
         mousePanning_ = false;
         mousePanButton_ = Qt::NoButton;

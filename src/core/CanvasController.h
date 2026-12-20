@@ -6,7 +6,9 @@
 #include "core/Inertia.h"
 #include "core/PointerEvent.h"
 #include "core/TileCache.h"
+#include "core/Tool.h"
 #include "core/TwoFingerGesture.h"
+#include "core/UndoStack.h"
 #include "core/Viewport.h"
 
 #include <array>
@@ -18,8 +20,8 @@
 namespace lc::core {
 
 // 白板交互状态机（纯 C++）：
-// - 单指 / 鼠标 / 笔：画当前笔迹（activeStrokes: pointerId -> ActiveStroke）；
-// - 第二根手指按下：先提交当前笔迹（绝不取消），再进入双指手势；
+// - 单指 / 鼠标 / 笔：按当前工具（笔 / 面积擦 / 线擦）操作；
+// - 第二根手指按下：先提交当前笔迹 / 结束橡皮拖拽，再进入双指手势；
 // - 双指：平移 + 缩放 + 旋转；笔工具下的近竖直双指平移锁定竖直；
 // - 松手后平移惯性；近竖直锁定的手势，惯性也只沿竖直方向；
 // - 任何按下都会立即停止正在进行的惯性；
@@ -35,6 +37,20 @@ public:
 
     const Brush& brush() const { return brush_; }
     void setBrush(const Brush& brush) { brush_ = brush; }
+
+    Tool tool() const { return tool_; }
+    void setTool(Tool tool) { tool_ = tool; }
+
+    // 橡皮宽度使用屏幕逻辑像素；命中判定时会按当前缩放转换到内容坐标。
+    double eraserWidthScreen() const { return eraserWidthScreen_; }
+    void setEraserWidthScreen(double width);
+
+    bool canUndo() const { return undoStack_.canUndo(); }
+    bool canRedo() const { return undoStack_.canRedo(); }
+    bool undo();
+    bool redo();
+    bool clearDocument();
+    bool hasCommittedStrokes() const { return !document_.strokes().empty(); }
 
     void handlePointerDown(const PointerEvent& event);
     void handlePointerMove(const PointerEvent& event);
@@ -68,10 +84,23 @@ public:
     void markTileClean(const TileKey& tile) { tileCache_.markClean(tile); }
 
 private:
+    struct EraseSession {
+        Tool tool = Tool::EraserArea;
+        Vec2 lastScreenPosition;
+        double widthScreen = 24.0;
+    };
+
+    void startPointerTool(const PointerEvent& event);
+    void continuePointerTool(const PointerEvent& event);
     void beginStroke(const PointerEvent& event);
     void appendPoint(const PointerEvent& event);
     void finishStroke(PointerId pointerId);
     void finishActiveStrokes();
+    void beginErase(const PointerEvent& event);
+    void updateErase(const PointerEvent& event);
+    void finishEraseAt(PointerId pointerId, const Vec2& screenPosition);
+    void finishActiveErases();
+    void applyEraseStep(EraseSession& session, const Vec2& toScreen);
 
     void handleTouchDown(const PointerEvent& event);
     void handleTouchMove(const PointerEvent& event);
@@ -86,13 +115,17 @@ private:
     Viewport viewport_;
     Document document_;
     TileCache tileCache_;
+    UndoStack undoStack_;
     Brush brush_;
+    Tool tool_ = Tool::Pen;
+    double eraserWidthScreen_ = 24.0;
     Inertia inertia_;
     TwoFingerGesture twoFinger_;
 
     // 多指书写的基础：每个 pointerId 有独立的活跃笔迹。
     std::unordered_map<PointerId, ActiveStroke> activeStrokes_;
     std::unordered_map<PointerId, double> strokeStartSeconds_;
+    std::unordered_map<PointerId, EraseSession> eraseSessions_;
 
     std::map<PointerId, Vec2> touchPositions_;
     std::array<PointerId, 2> gesturePointers_{0, 0};

@@ -12,7 +12,7 @@ struct Entry {
 };
 
 // 新增文本时同时补上中英文；漏掉的 key 会返回空字符串。
-constexpr std::array<Entry, 2> kEntries{{
+constexpr std::array<Entry, 11> kEntries{{
     {Key::MainWindowTitle, "LightningCanvas 批注白板", "LightningCanvas Whiteboard"},
     {Key::CanvasHint,
      "左键书写 · 右键/中键拖动平移（松手后惯性滑动）\n"
@@ -23,6 +23,15 @@ constexpr std::array<Entry, 2> kEntries{{
      "Wheel: zoom · Shift+wheel: rotate · R: reset view\n"
      "Touch: one finger draws, two fingers pan / pinch-zoom / rotate\n"
      "Near-vertical two-finger pans (±10°) lock to up/down"},
+    {Key::ToolPen, "笔", "Pen"},
+    {Key::ToolEraser, "橡皮", "Eraser"},
+    {Key::EraserWidth, "粗细", "Thickness"},
+    {Key::EraserMode, "模式", "Mode"},
+    {Key::EraserArea, "面积擦", "Area"},
+    {Key::EraserLine, "线擦", "Stroke"},
+    {Key::Clear, "清空", "Clear"},
+    {Key::Undo, "撤销", "Undo"},
+    {Key::Redo, "重做", "Redo"},
 }};
 
 } // namespace

@@ -2,6 +2,10 @@
 add_library(lc_qt STATIC
     CanvasWidget.cpp
     CanvasWidget.h
+    EditorToolbar.cpp
+    EditorToolbar.h
+    EraserOptionsWidget.cpp
+    EraserOptionsWidget.h
     MainWindow.cpp
     MainWindow.h
     QtCanvasRenderer.cpp

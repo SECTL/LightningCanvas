@@ -15,6 +15,10 @@ public:
     StrokeId allocateStrokeId();
     void addStroke(Stroke stroke);
 
+    // 用 replacement 替换 [index, index + removeCount) 区间，保持其余笔迹顺序。
+    // 撤销 / 重做和橡皮的差量命令都通过它改文档。
+    bool replaceRange(std::size_t index, std::size_t removeCount, std::vector<Stroke> replacement);
+
     const std::vector<Stroke>& strokes() const { return strokes_; }
     const Stroke* findStroke(StrokeId id) const;
 
@@ -23,6 +27,8 @@ public:
     std::vector<const Stroke*> strokesIntersecting(const Bounds& bounds) const;
 
 private:
+    void rebuildIndex();
+
     std::vector<Stroke> strokes_;
     std::unordered_map<StrokeId, std::size_t> index_;
     StrokeId nextId_ = 1;

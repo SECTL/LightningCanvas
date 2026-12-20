@@ -7,8 +7,14 @@ add_library(lc_core STATIC
     Brush.h
     CanvasController.cpp
     CanvasController.h
+    Command.cpp
+    Command.h
     Document.cpp
     Document.h
+    DocumentPatchCommand.cpp
+    DocumentPatchCommand.h
+    Eraser.cpp
+    Eraser.h
     Inertia.cpp
     Inertia.h
     PointerEvent.h
@@ -17,10 +23,13 @@ add_library(lc_core STATIC
     Stroke.h
     TileCache.cpp
     TileCache.h
+    Tool.h
     Transform2D.cpp
     Transform2D.h
     TwoFingerGesture.cpp
     TwoFingerGesture.h
+    UndoStack.cpp
+    UndoStack.h
     Vec2.h
     VelocityTracker.cpp
     VelocityTracker.h

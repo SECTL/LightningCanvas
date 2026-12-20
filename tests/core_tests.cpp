@@ -1,18 +1,26 @@
 #include "core/ActiveStroke.h"
 #include "core/Bounds.h"
 #include "core/CanvasController.h"
+#include "core/DocumentPatchCommand.h"
 #include "core/Document.h"
+#include "core/Eraser.h"
 #include "core/Inertia.h"
 #include "core/TileCache.h"
+#include "core/Tool.h"
 #include "core/Transform2D.h"
 #include "core/TwoFingerGesture.h"
+#include "core/UndoStack.h"
 #include "core/VelocityTracker.h"
 #include "core/Viewport.h"
 
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <iostream>
+#include <memory>
 #include <numbers>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -63,6 +71,43 @@ PointerEvent touchEvent(
     event.timeSeconds = timeSeconds;
     event.kind = PointerKind::Touch;
     return event;
+}
+
+Stroke makeStroke(StrokeId id, std::initializer_list<Point> points) {
+    Stroke stroke;
+    stroke.id = id;
+    stroke.points = points;
+    stroke.bbox = strokeBounds(stroke.points, stroke.brush);
+    return stroke;
+}
+
+std::vector<Vec2> horizontalPoints(double fromX, double toX, double step, double y) {
+    std::vector<Vec2> points;
+    const int count = static_cast<int>((toX - fromX) / step);
+    points.reserve(static_cast<std::size_t>(count + 1));
+    for (int i = 0; i <= count; ++i) {
+        points.push_back({fromX + i * step, y});
+    }
+    return points;
+}
+
+void drawMouseStroke(CanvasController& controller, const std::vector<Vec2>& points, double startTime) {
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, points.front(), startTime));
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        controller.handlePointerMove(
+            mouseEvent(PointerPhase::Move, points[i], startTime + 0.001 * static_cast<double>(i)));
+    }
+    controller.handlePointerUp(
+        mouseEvent(
+            PointerPhase::Up,
+            points.back(),
+            startTime + 0.001 * static_cast<double>(points.size())));
+}
+
+void dragMouse(CanvasController& controller, const Vec2& from, const Vec2& to, double startTime) {
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, from, startTime));
+    controller.handlePointerMove(mouseEvent(PointerPhase::Move, to, startTime + 0.01));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, to, startTime + 0.02));
 }
 
 void testTransform2D() {
@@ -239,6 +284,235 @@ void testTileMathAndDirtyState() {
     cache.invalidateAll();
     CHECK(cache.isDirty({0, 0}));
     CHECK(cache.isDirty({1, 0}));
+}
+
+void testDocumentReplaceRange() {
+    Document document;
+    document.addStroke(makeStroke(1, {{0.0, 0.0, 1.0f, 0}}));
+    document.addStroke(makeStroke(2, {{1.0, 0.0, 1.0f, 0}}));
+    document.addStroke(makeStroke(3, {{2.0, 0.0, 1.0f, 0}}));
+
+    std::vector<Stroke> replacement;
+    replacement.push_back(makeStroke(10, {{10.0, 0.0, 1.0f, 0}}));
+    replacement.push_back(makeStroke(11, {{11.0, 0.0, 1.0f, 0}}));
+    CHECK(document.replaceRange(1, 1, std::move(replacement)));
+
+    CHECK(document.strokes().size() == 4);
+    CHECK(document.strokes()[0].id == 1);
+    CHECK(document.strokes()[1].id == 10);
+    CHECK(document.strokes()[2].id == 11);
+    CHECK(document.strokes()[3].id == 3);
+    CHECK(document.findStroke(2) == nullptr);
+    CHECK(document.findStroke(10) != nullptr);
+    CHECK(document.findStroke(11) != nullptr);
+    CHECK(document.findStroke(3) != nullptr);
+
+    CHECK(!document.replaceRange(5, 0, {}));
+    CHECK(!document.replaceRange(0, 99, {}));
+    CHECK(document.strokes().size() == 4);
+
+    Document emptyDocument;
+    CHECK(emptyDocument.replaceRange(0, 0, {makeStroke(20, {{0.0, 0.0, 1.0f, 0}})}));
+    CHECK(emptyDocument.strokes().size() == 1);
+    CHECK(emptyDocument.strokes().front().id == 20);
+}
+
+std::unique_ptr<Command> addStrokeCommand(const Document& document, Stroke stroke) {
+    auto command = std::make_unique<DocumentPatchCommand>();
+    command->appendOperation(document.strokes().size(), {}, {std::move(stroke)});
+    return command;
+}
+
+void testUndoStack() {
+    Document document;
+    TileCache tiles;
+    UndoStack stack;
+
+    stack.execute(addStrokeCommand(document, makeStroke(1, {{0.0, 0.0, 1.0f, 0}})), document, tiles);
+    stack.execute(addStrokeCommand(document, makeStroke(2, {{1.0, 0.0, 1.0f, 0}})), document, tiles);
+    CHECK(document.strokes().size() == 2);
+    CHECK(stack.canUndo());
+    CHECK(!stack.canRedo());
+
+    CHECK(stack.undo(document, tiles));
+    CHECK(document.strokes().size() == 1);
+    CHECK(document.strokes().front().id == 1);
+    CHECK(stack.canRedo());
+
+    // 撤销后执行新动作，必须清掉可重做分支。
+    stack.execute(addStrokeCommand(document, makeStroke(3, {{2.0, 0.0, 1.0f, 0}})), document, tiles);
+    CHECK(document.strokes().size() == 2);
+    CHECK(document.strokes()[1].id == 3);
+    CHECK(!stack.canRedo());
+    CHECK(stack.redoCount() == 0);
+
+    CHECK(stack.undo(document, tiles));
+    CHECK(stack.undo(document, tiles));
+    CHECK(document.strokes().empty());
+    CHECK(!stack.undo(document, tiles));
+
+    CHECK(stack.redo(document, tiles));
+    CHECK(stack.redo(document, tiles));
+    CHECK(document.strokes().size() == 2);
+    CHECK(document.strokes()[1].id == 3);
+
+    // 宏：内部多个命令立即生效，但只占一个撤销步骤。
+    Document macroDocument;
+    TileCache macroTiles;
+    UndoStack macroStack;
+    macroStack.beginMacro();
+    CHECK(macroStack.macroActive());
+    macroStack.execute(
+        addStrokeCommand(macroDocument, makeStroke(4, {{4.0, 0.0, 1.0f, 0}})),
+        macroDocument,
+        macroTiles);
+    macroStack.execute(
+        addStrokeCommand(macroDocument, makeStroke(5, {{5.0, 0.0, 1.0f, 0}})),
+        macroDocument,
+        macroTiles);
+    CHECK(macroDocument.strokes().size() == 2);
+    CHECK(!macroStack.undo(macroDocument, macroTiles));
+    macroStack.endMacro();
+    CHECK(!macroStack.macroActive());
+    CHECK(macroStack.undoCount() == 1);
+    CHECK(macroStack.undo(macroDocument, macroTiles));
+    CHECK(macroDocument.strokes().empty());
+    CHECK(macroStack.redo(macroDocument, macroTiles));
+    CHECK(macroDocument.strokes().size() == 2);
+
+    // 空宏不改变可重做分支。
+    Document redoDocument;
+    TileCache redoTiles;
+    UndoStack redoStack;
+    redoStack.execute(
+        addStrokeCommand(redoDocument, makeStroke(6, {{6.0, 0.0, 1.0f, 0}})),
+        redoDocument,
+        redoTiles);
+    CHECK(redoStack.undo(redoDocument, redoTiles));
+    CHECK(redoStack.canRedo());
+    redoStack.beginMacro();
+    redoStack.endMacro();
+    CHECK(redoStack.canRedo());
+}
+
+void testEraserArea() {
+    const Transform2D identity;
+
+    Stroke stroke = makeStroke(7, {});
+    stroke.layerId = 2;
+    stroke.brush.width = 2.0;
+    stroke.startTimeMs = 42;
+    for (int i = 0; i <= 10; ++i) {
+        stroke.points.push_back({static_cast<double>(i), 0.0, 1.0f, static_cast<std::uint32_t>(i)});
+    }
+    stroke.bbox = strokeBounds(stroke.points, stroke.brush);
+
+    const AreaEraseResult single = Eraser::eraseArea(
+        stroke,
+        identity,
+        {5.0, 0.0},
+        {5.0, 0.0},
+        2.0);
+    CHECK(single.changed);
+    CHECK(single.pieces.size() == 2);
+    CHECK(single.pieces[0].id == 0);
+    CHECK(single.pieces[0].points.size() == 4);
+    CHECK(nearValue(single.pieces[0].points.front().x, 0.0));
+    CHECK(nearValue(single.pieces[0].points.back().x, 3.0));
+    CHECK(nearValue(single.pieces[1].points.front().x, 7.0));
+    CHECK(nearValue(single.pieces[1].points.back().x, 10.0));
+    CHECK(single.pieces[0].layerId == 2);
+    CHECK(single.pieces[0].startTimeMs == 42);
+    CHECK(nearValue(single.pieces[0].brush.width, 2.0));
+    CHECK(nearValue(single.pieces[0].bbox.minX, -2.0));
+    CHECK(nearValue(single.pieces[0].bbox.maxX, 5.0));
+
+    const AreaEraseResult untouched = Eraser::eraseArea(
+        stroke,
+        identity,
+        {5.0, 10.0},
+        {5.0, 10.0},
+        2.0);
+    CHECK(!untouched.changed);
+    CHECK(untouched.pieces.empty());
+
+    // 矩形扫过 x=8..30：x=7 的点也因边界相碰被擦掉，只剩 0..6。
+    const AreaEraseResult swept = Eraser::eraseArea(
+        stroke,
+        identity,
+        {8.0, 0.0},
+        {30.0, 0.0},
+        2.0);
+    CHECK(swept.changed);
+    CHECK(swept.pieces.size() == 1);
+    CHECK(swept.pieces[0].points.size() == 7);
+    CHECK(nearValue(swept.pieces[0].points.back().x, 6.0));
+
+    // 橡皮宽度和命中判定在屏幕空间：放大 2 倍后，同一个屏幕大小的橡皮
+    // 只覆盖更少的内容点（内容 0、1、2 -> 屏幕 0、2、4，只擦掉内容 1）。
+    Stroke scaledStroke = makeStroke(8, {});
+    scaledStroke.points = {{0.0, 0.0, 1.0f, 0}, {1.0, 0.0, 1.0f, 0}, {2.0, 0.0, 1.0f, 0}};
+    scaledStroke.bbox = strokeBounds(scaledStroke.points, scaledStroke.brush);
+    Transform2D zoomed;
+    CHECK(zoomed.zoomAt({0.0, 0.0}, 2.0));
+    const AreaEraseResult scaled = Eraser::eraseArea(
+        scaledStroke,
+        zoomed,
+        {2.0, 0.0},
+        {2.0, 0.0},
+        2.0);
+    CHECK(scaled.changed);
+    CHECK(scaled.pieces.size() == 2);
+    CHECK(scaled.pieces[0].points.size() == 1);
+    CHECK(scaled.pieces[1].points.size() == 1);
+    CHECK(nearValue(scaled.pieces[0].points.front().x, 0.0));
+    CHECK(nearValue(scaled.pieces[1].points.front().x, 2.0));
+
+    // 旋转 90° 后：内容 (0,0)、(1,0)、(2,0) 映射到屏幕 (0,0)、(0,1)、(0,2)，
+    // 屏幕上的矩形仍然保持屏幕方向，只擦掉中间那个点。
+    Transform2D rotated;
+    CHECK(rotated.rotateAt({0.0, 0.0}, std::numbers::pi / 2.0));
+    const AreaEraseResult rotatedResult = Eraser::eraseArea(
+        scaledStroke,
+        rotated,
+        {0.0, 1.0},
+        {0.0, 1.0},
+        1.0);
+    CHECK(rotatedResult.changed);
+    CHECK(rotatedResult.pieces.size() == 2);
+    if (rotatedResult.pieces.size() == 2) {
+        CHECK(nearValue(rotatedResult.pieces[0].points.front().x, 0.0));
+        CHECK(nearValue(rotatedResult.pieces[1].points.front().x, 2.0));
+    }
+}
+
+void testEraserLine() {
+    const Transform2D identity;
+    Stroke stroke = makeStroke(1, {{0.0, 0.0, 1.0f, 0}, {10.0, 0.0, 1.0f, 0}});
+
+    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 5.0}, {5.0, 9.0}, 2.0));
+    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, -5.0}, {5.0, 5.0}, 2.0));
+    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 3.0}, {5.0, 3.0}, 4.0));
+    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, 3.0}, {5.0, 3.0}, 8.0));
+
+    // 指针不需要正好碰到采样点；只要碰到连接两个点的线段就算命中整条笔迹。
+    Stroke twoPoints = makeStroke(2, {{0.0, 0.0, 1.0f, 0}, {10.0, 0.0, 1.0f, 0}});
+    CHECK(Eraser::lineHitsStroke(twoPoints, identity, {5.0, -5.0}, {5.0, 5.0}, 0.5));
+
+    Stroke dot = makeStroke(3, {{5.0, 0.0, 1.0f, 0}});
+    CHECK(Eraser::lineHitsStroke(dot, identity, {5.0, 2.0}, {5.0, 4.0}, 4.0));
+    CHECK(!Eraser::lineHitsStroke(dot, identity, {5.0, 2.0}, {5.0, 4.0}, 2.0));
+
+    Transform2D zoomed;
+    CHECK(zoomed.zoomAt({0.0, 0.0}, 2.0));
+    Stroke scaledDot = makeStroke(4, {{5.0, 0.0, 1.0f, 0}});
+    CHECK(Eraser::lineHitsStroke(scaledDot, zoomed, {10.0, 0.0}, {10.0, 0.0}, 2.0));
+    CHECK(!Eraser::lineHitsStroke(scaledDot, zoomed, {5.0, 0.0}, {5.0, 0.0}, 2.0));
+
+    Transform2D rotated;
+    CHECK(rotated.rotateAt({0.0, 0.0}, std::numbers::pi / 2.0));
+    CHECK(Eraser::lineHitsStroke(stroke, rotated, {0.0, 5.0}, {0.0, 5.0}, 2.0));
+    CHECK(!Eraser::lineHitsStroke(stroke, rotated, {5.0, 5.0}, {5.0, 5.0}, 2.0));
 }
 
 void testTwoFingerGesture() {
@@ -643,6 +917,98 @@ void testControllerTwoFingerVerticalSnap() {
     CHECK(after.y < before.y);
 }
 
+void testControllerEraserAndHistory() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    const std::vector<Vec2> lineA = horizontalPoints(100.0, 300.0, 10.0, 100.0);
+    std::vector<Vec2> lineB;
+    for (int i = 0; i <= 20; ++i) {
+        lineB.push_back({500.0, 100.0 + i * 10.0});
+    }
+
+    drawMouseStroke(controller, lineA, 0.0);
+    CHECK(controller.document().strokes().size() == 1);
+    CHECK(controller.canUndo());
+    CHECK(!controller.canRedo());
+
+    // 撤销 / 重做画笔时，tile 缓存也要被重新标脏。
+    controller.markTileClean({0, 0});
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().empty());
+    CHECK(controller.tileCache().isDirty({0, 0}));
+    CHECK(controller.redo());
+    CHECK(controller.document().strokes().size() == 1);
+    CHECK(controller.tileCache().isDirty({0, 0}));
+
+    drawMouseStroke(controller, lineB, 1.0);
+    CHECK(controller.document().strokes().size() == 2);
+
+    // 面积擦：宽 20 的矩形从 (200,100) 拖到 (220,100)，
+    // 把 A 的 x=190..230 这些点擦掉，断成两笔；B 保留。
+    controller.setTool(Tool::EraserArea);
+    controller.setEraserWidthScreen(20.0);
+    dragMouse(controller, {200.0, 100.0}, {220.0, 100.0}, 2.0);
+
+    CHECK(controller.document().strokes().size() == 3);
+    const auto& split = controller.document().strokes();
+    CHECK(split[0].points.size() == 9);
+    CHECK(nearValue(split[0].points.front().x, 100.0));
+    CHECK(nearValue(split[0].points.back().x, 180.0));
+    CHECK(split[1].points.size() == 7);
+    CHECK(nearValue(split[1].points.front().x, 240.0));
+    CHECK(nearValue(split[1].points.back().x, 300.0));
+    CHECK(split[2].points.size() == 21);
+
+    // 一次拖拽只占一个撤销步骤。
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().size() == 2);
+    CHECK(controller.document().strokes()[0].points.size() == 21);
+    CHECK(controller.document().strokes()[1].points.size() == 21);
+    CHECK(controller.redo());
+    CHECK(controller.document().strokes().size() == 3);
+
+    // 线擦：宽 20 的指针路径在 y=205 横穿 B；虽然没碰到采样点，
+    // 但碰到 B 的线段，所以整条 B 删除，A 的两段保留。
+    controller.setTool(Tool::EraserLine);
+    controller.setEraserWidthScreen(20.0);
+    dragMouse(controller, {480.0, 205.0}, {520.0, 205.0}, 3.0);
+    CHECK(controller.document().strokes().size() == 2);
+    for (const Stroke& stroke : controller.document().strokes()) {
+        CHECK(stroke.points.size() < 21);
+    }
+
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().size() == 3);
+    CHECK(controller.document().strokes()[2].points.size() == 21);
+    CHECK(controller.redo());
+    CHECK(controller.document().strokes().size() == 2);
+
+    // 清空可撤销：清空 -> 撤销清空 -> 撤销线擦 -> 撤销面积擦，全部恢复。
+    CHECK(controller.clearDocument());
+    CHECK(controller.document().strokes().empty());
+    CHECK(!controller.clearDocument());
+
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().size() == 2);
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().size() == 3);
+    CHECK(controller.document().strokes()[2].points.size() == 21);
+    CHECK(controller.undo());
+    CHECK(controller.document().strokes().size() == 2);
+    CHECK(controller.document().strokes()[0].points.size() == 21);
+    CHECK(nearValue(controller.document().strokes()[0].points.front().x, 100.0));
+    CHECK(nearValue(controller.document().strokes()[0].points.back().x, 300.0));
+    CHECK(controller.document().strokes()[1].points.size() == 21);
+
+    // 重做面积擦、线擦、清空，回到空文档。
+    CHECK(controller.redo());
+    CHECK(controller.redo());
+    CHECK(controller.redo());
+    CHECK(controller.document().strokes().empty());
+    CHECK(controller.clearDocument() == false);
+}
+
 void testViewportVisibleBounds() {
     Viewport viewport;
     viewport.setScreenSize(800.0, 600.0);
@@ -668,6 +1034,10 @@ int main() {
     testVelocityTracker();
     testInertia();
     testTileMathAndDirtyState();
+    testDocumentReplaceRange();
+    testUndoStack();
+    testEraserArea();
+    testEraserLine();
     testTwoFingerGesture();
     testTwoFingerGestureVerticalSnap();
     testControllerDrawing();
@@ -677,6 +1047,7 @@ int main() {
     testControllerGestureReleaseInertia();
     testControllerSecondFingerKeepsActiveStroke();
     testControllerTwoFingerVerticalSnap();
+    testControllerEraserAndHistory();
     testViewportVisibleBounds();
 
     if (gFailures == 0) {
