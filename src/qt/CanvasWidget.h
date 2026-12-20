@@ -36,6 +36,11 @@ public:
 
     core::Tool tool() const { return controller_.tool(); }
     void setTool(core::Tool tool);
+    const core::Brush& brush() const { return controller_.brush(); }
+    void setBrush(const core::Brush& brush) {
+        controller_.setBrush(brush);
+        update();
+    }
     double eraserWidthScreen() const { return controller_.eraserWidthScreen(); }
     void setEraserWidthScreen(double width);
 

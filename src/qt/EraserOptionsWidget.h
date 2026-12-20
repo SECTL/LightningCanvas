@@ -8,11 +8,11 @@
 
 class QCheckBox;
 class QButtonGroup;
-class QLabel;
 class QPushButton;
-class QSlider;
 
 namespace lc::qt {
+
+class OptionSliderWidget;
 
 // 橡皮选项：粗细滑条 + 加减按钮、面积擦 / 线擦两个复选框、清空按钮。
 // 不依赖上层工具栏，阶段 3 可以直接把它放进完整工具栏的上半部分。
@@ -40,11 +40,7 @@ public:
     std::function<void()> onClearRequested;
 
 private:
-    QLabel* widthLabel_ = nullptr;
-    QSlider* widthSlider_ = nullptr;
-    QLabel* widthValue_ = nullptr;
-    QPushButton* minusButton_ = nullptr;
-    QPushButton* plusButton_ = nullptr;
+    OptionSliderWidget* widthSlider_ = nullptr;
     QCheckBox* areaCheck_ = nullptr;
     QCheckBox* lineCheck_ = nullptr;
     QButtonGroup* modeGroup_ = nullptr;

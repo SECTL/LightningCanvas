@@ -1,16 +1,25 @@
 # Qt Widgets 适配层：窗口、工具栏、Qt 渲染/输入实现。
 add_library(lc_qt STATIC
+    AppController.cpp
+    AppController.h
     CanvasWidget.cpp
     CanvasWidget.h
-    EditorToolbar.cpp
-    EditorToolbar.h
     EraserOptionsWidget.cpp
     EraserOptionsWidget.h
-    MainWindow.cpp
-    MainWindow.h
+    FloatingToolbar.cpp
+    FloatingToolbar.h
+    IconFactory.cpp
+    IconFactory.h
+    OptionSliderWidget.cpp
+    OptionSliderWidget.h
+    PenOptionsWidget.cpp
+    PenOptionsWidget.h
     QtCanvasRenderer.cpp
     QtCanvasRenderer.h
     QtI18n.h
+    WhiteboardWindow.cpp
+    WhiteboardWindow.h
+    WorkspaceMode.h
 )
 add_library(lc::qt ALIAS lc_qt)
 

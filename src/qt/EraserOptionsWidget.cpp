@@ -1,5 +1,7 @@
 #include "qt/EraserOptionsWidget.h"
 
+#include "qt/IconFactory.h"
+#include "qt/OptionSliderWidget.h"
 #include "qt/QtI18n.h"
 
 #include <QButtonGroup>
@@ -8,19 +10,16 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QSignalBlocker>
 #include <QSlider>
-#include <QStyle>
-
-#include <algorithm>
 
 namespace lc::qt {
 namespace {
 
 QFrame* makeSeparator(QWidget* parent) {
     auto* separator = new QFrame(parent);
-    separator->setFrameShape(QFrame::VLine);
-    separator->setFrameShadow(QFrame::Sunken);
+    separator->setFrameShape(QFrame::NoFrame);
+    separator->setFixedWidth(1);
+    separator->setStyleSheet(QStringLiteral("background-color: #DCE3EC;"));
     separator->setFocusPolicy(Qt::NoFocus);
     return separator;
 }
@@ -38,32 +37,16 @@ EraserOptionsWidget::EraserOptionsWidget(QWidget* parent)
     layout->setContentsMargins(8, 4, 8, 4);
     layout->setSpacing(6);
 
-    widthLabel_ = new QLabel(uiText(i18n::Key::EraserWidth), this);
-    minusButton_ = new QPushButton(QStringLiteral("-"), this);
-    minusButton_->setFixedWidth(28);
-    minusButton_->setAutoRepeat(true);
-    minusButton_->setObjectName(QStringLiteral("eraserWidthMinus"));
-    prepareControl(minusButton_);
-
-    widthSlider_ = new QSlider(Qt::Horizontal, this);
-    widthSlider_->setRange(kMinWidth, kMaxWidth);
-    widthSlider_->setValue(kDefaultWidth);
-    widthSlider_->setSingleStep(1);
-    widthSlider_->setPageStep(8);
-    widthSlider_->setMinimumWidth(180);
-    widthSlider_->setMaximumWidth(280);
-    widthSlider_->setObjectName(QStringLiteral("eraserWidthSlider"));
-    prepareControl(widthSlider_);
-
-    widthValue_ = new QLabel(QString::number(kDefaultWidth), this);
-    widthValue_->setMinimumWidth(28);
-    widthValue_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-
-    plusButton_ = new QPushButton(QStringLiteral("+"), this);
-    plusButton_->setFixedWidth(28);
-    plusButton_->setAutoRepeat(true);
-    plusButton_->setObjectName(QStringLiteral("eraserWidthPlus"));
-    prepareControl(plusButton_);
+    widthSlider_ = new OptionSliderWidget(
+        uiText(i18n::Key::EraserWidth),
+        kMinWidth,
+        kMaxWidth,
+        kDefaultWidth,
+        kButtonStep,
+        this);
+    widthSlider_->setObjectName(QStringLiteral("eraserWidthRow"));
+    widthSlider_->slider()->setObjectName(QStringLiteral("eraserWidthSlider"));
+    widthSlider_->valueLabel()->setObjectName(QStringLiteral("eraserWidthValue"));
 
     auto* modeLabel = new QLabel(uiText(i18n::Key::EraserMode), this);
     areaCheck_ = new QCheckBox(uiText(i18n::Key::EraserArea), this);
@@ -80,17 +63,16 @@ EraserOptionsWidget::EraserOptionsWidget(QWidget* parent)
     areaCheck_->setChecked(true);
 
     clearButton_ = new QPushButton(
-        style()->standardIcon(QStyle::SP_TrashIcon),
+        makeIcon(ToolIcon::Clear, QColor(220, 38, 38)),
         uiText(i18n::Key::Clear),
         this);
     clearButton_->setObjectName(QStringLiteral("eraserClearButton"));
+    clearButton_->setFlat(true);
+    clearButton_->setIconSize(QSize(16, 16));
+    clearButton_->setCursor(Qt::PointingHandCursor);
     prepareControl(clearButton_);
 
-    layout->addWidget(widthLabel_);
-    layout->addWidget(minusButton_);
     layout->addWidget(widthSlider_);
-    layout->addWidget(widthValue_);
-    layout->addWidget(plusButton_);
     layout->addWidget(makeSeparator(this));
     layout->addWidget(modeLabel);
     layout->addWidget(areaCheck_);
@@ -98,18 +80,11 @@ EraserOptionsWidget::EraserOptionsWidget(QWidget* parent)
     layout->addWidget(makeSeparator(this));
     layout->addWidget(clearButton_);
 
-    connect(minusButton_, &QPushButton::clicked, this, [this]() {
-        widthSlider_->setValue(widthSlider_->value() - kButtonStep);
-    });
-    connect(plusButton_, &QPushButton::clicked, this, [this]() {
-        widthSlider_->setValue(widthSlider_->value() + kButtonStep);
-    });
-    connect(widthSlider_, &QSlider::valueChanged, this, [this](int value) {
-        widthValue_->setText(QString::number(value));
+    widthSlider_->onValueChanged = [this](int value) {
         if (onWidthChanged) {
             onWidthChanged(value);
         }
-    });
+    };
     connect(modeGroup_, &QButtonGroup::idClicked, this, [this](int id) {
         if (onModeSelected) {
             onModeSelected(id == 0 ? core::Tool::EraserArea : core::Tool::EraserLine);
@@ -127,9 +102,7 @@ int EraserOptionsWidget::width() const {
 }
 
 void EraserOptionsWidget::setWidth(int width) {
-    const QSignalBlocker blocker(widthSlider_);
-    widthSlider_->setValue(std::clamp(width, kMinWidth, kMaxWidth));
-    widthValue_->setText(QString::number(widthSlider_->value()));
+    widthSlider_->setValue(width);
 }
 
 core::Tool EraserOptionsWidget::mode() const {
@@ -149,11 +122,7 @@ void EraserOptionsWidget::setClearEnabled(bool enabled) {
 }
 
 void EraserOptionsWidget::setWidthEnabled(bool enabled) {
-    widthLabel_->setEnabled(enabled);
-    minusButton_->setEnabled(enabled);
-    widthSlider_->setEnabled(enabled);
-    widthValue_->setEnabled(enabled);
-    plusButton_->setEnabled(enabled);
+    widthSlider_->setControlsEnabled(enabled);
 }
 
 } // namespace lc::qt

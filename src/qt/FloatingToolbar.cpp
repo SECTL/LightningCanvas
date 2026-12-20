@@ -1,0 +1,799 @@
+#include "qt/FloatingToolbar.h"
+
+#include "qt/EraserOptionsWidget.h"
+#include "qt/IconFactory.h"
+#include "qt/PenOptionsWidget.h"
+#include "qt/QtI18n.h"
+
+#include <QAction>
+#include <QEvent>
+#include <QFrame>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QKeySequence>
+#include <QLabel>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace lc::qt {
+namespace {
+
+const QColor kNormalIconColor(31, 41, 55);
+const QColor kActiveIconColor(37, 99, 235);
+const QColor kClearIconColor(220, 38, 38);
+const QColor kPageIconColor(71, 85, 105);
+
+} // namespace
+
+FloatingToolbar::FloatingToolbar(QWidget* parent)
+    : QWidget(parent) {
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
+    setWindowTitle(uiText(i18n::Key::MainWindowTitle));
+    setWindowIcon(appIcon());
+    setFocusPolicy(Qt::NoFocus);
+    setObjectName(QStringLiteral("floatingToolbar"));
+
+    buildUi();
+    applyStyle();
+    updateVisibility();
+    updateToolUi();
+    updateModeLabelStyles();
+    setPageInfo(0, 1);
+    setCanvasMode(false);
+    setActiveTool(core::Tool::Pen);
+}
+
+QToolButton* FloatingToolbar::makeButton(
+    const QString& text,
+    const QString& objectName,
+    bool checkable,
+    const QString& tooltip) {
+    auto* button = new QToolButton(card_);
+    button->setText(text);
+    button->setObjectName(objectName);
+    button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    button->setIconSize(QSize(22, 22));
+    button->setCheckable(checkable);
+    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setMinimumWidth(44);
+    button->setMinimumHeight(46);
+    if (!tooltip.isEmpty()) {
+        button->setToolTip(tooltip);
+    }
+    return button;
+}
+
+QToolButton* FloatingToolbar::makePageButton(
+    const QString& objectName,
+    const QString& tooltip,
+    bool previous) {
+    auto* button = new QToolButton(card_);
+    button->setObjectName(objectName);
+    button->setIcon(makeIcon(
+        previous ? ToolIcon::Previous : ToolIcon::Next,
+        kPageIconColor));
+    button->setIconSize(QSize(18, 18));
+    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setToolTip(tooltip);
+    button->setFixedSize(28, 28);
+    return button;
+}
+
+QFrame* FloatingToolbar::makeSeparator() {
+    auto* separator = new QFrame(card_);
+    separator->setFrameShape(QFrame::NoFrame);
+    separator->setFixedSize(1, 28);
+    separator->setStyleSheet(QStringLiteral("background-color: #DCE3EC;"));
+    return separator;
+}
+
+void FloatingToolbar::buildUi() {
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    card_ = new QFrame(this);
+    card_->setObjectName(QStringLiteral("toolbarCard"));
+    card_->setAttribute(Qt::WA_StyledBackground, true);
+    root->addWidget(card_);
+
+    auto* cardLayout = new QVBoxLayout(card_);
+    cardLayout->setContentsMargins(12, 8, 12, 8);
+    cardLayout->setSpacing(6);
+
+    upperSection_ = new QWidget(card_);
+    auto* upperLayout = new QVBoxLayout(upperSection_);
+    upperLayout->setContentsMargins(0, 0, 0, 0);
+    upperLayout->setSpacing(4);
+
+    auto* optionsHost = new QWidget(upperSection_);
+    auto* optionsLayout = new QHBoxLayout(optionsHost);
+    optionsLayout->setContentsMargins(0, 0, 0, 0);
+    optionsLayout->setSpacing(0);
+
+    penOptions_ = new PenOptionsWidget(optionsHost);
+    penOptions_->setObjectName(QStringLiteral("penOptions"));
+    eraserOptions_ = new EraserOptionsWidget(optionsHost);
+    eraserOptions_->setObjectName(QStringLiteral("eraserOptions"));
+    optionsLayout->addStretch(1);
+    optionsLayout->addWidget(penOptions_);
+    optionsLayout->addWidget(eraserOptions_);
+    optionsLayout->addStretch(1);
+
+    penOptions_->onColorChanged = [this](const QColor& color) {
+        if (onPenColorChanged) {
+            onPenColorChanged(color);
+        }
+    };
+    penOptions_->onOpacityChanged = [this](int opacity) {
+        if (onPenOpacityChanged) {
+            onPenOpacityChanged(opacity);
+        }
+    };
+    penOptions_->onWidthChanged = [this](int width) {
+        if (onPenWidthChanged) {
+            onPenWidthChanged(width);
+        }
+    };
+    eraserOptions_->onWidthChanged = [this](int width) {
+        if (onEraserWidthChanged) {
+            onEraserWidthChanged(width);
+        }
+    };
+    eraserOptions_->onModeSelected = [this](core::Tool tool) {
+        if (onToolSelected) {
+            onToolSelected(tool);
+        }
+    };
+    eraserOptions_->onClearRequested = [this]() {
+        if (onClearRequested) {
+            onClearRequested();
+        }
+    };
+
+    extrasHost_ = new QWidget(upperSection_);
+    extrasHost_->setObjectName(QStringLiteral("whiteboardExtras"));
+    auto* extrasLayout = new QVBoxLayout(extrasHost_);
+    extrasLayout->setContentsMargins(0, 0, 0, 0);
+    extrasLayout->setSpacing(3);
+
+    pageRow_ = new QWidget(extrasHost_);
+    pageRow_->setObjectName(QStringLiteral("pageRow"));
+    auto* pageLayout = new QHBoxLayout(pageRow_);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    pageLayout->setSpacing(4);
+    previousPageButton_ = makePageButton(
+        QStringLiteral("pagePreviousButton"),
+        uiText(i18n::Key::PagePrevious),
+        true);
+    nextPageButton_ = makePageButton(
+        QStringLiteral("pageNextButton"),
+        uiText(i18n::Key::PageNextNew),
+        false);
+    pageButton_ = new QToolButton(pageRow_);
+    pageButton_->setObjectName(QStringLiteral("pageLabelButton"));
+    pageButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    pageButton_->setAutoRaise(true);
+    pageButton_->setFocusPolicy(Qt::NoFocus);
+    pageButton_->setCursor(Qt::PointingHandCursor);
+    pageButton_->setToolTip(uiText(i18n::Key::PageSelect));
+    pageLayout->addStretch(1);
+    pageLayout->addWidget(previousPageButton_);
+    pageLayout->addWidget(pageButton_);
+    pageLayout->addWidget(nextPageButton_);
+    pageLayout->addStretch(1);
+
+    auto* modeRow = new QWidget(extrasHost_);
+    auto* modeLayout = new QHBoxLayout(modeRow);
+    modeLayout->setContentsMargins(0, 0, 0, 0);
+    modeLayout->setSpacing(8);
+    singlePageLabel_ = new QLabel(uiText(i18n::Key::ModeSinglePage), modeRow);
+    multiPageLabel_ = new QLabel(uiText(i18n::Key::ModeMultiPage), modeRow);
+    modeSlider_ = new QSlider(Qt::Horizontal, modeRow);
+    modeSlider_->setObjectName(QStringLiteral("canvasModeSlider"));
+    modeSlider_->setRange(0, 1);
+    modeSlider_->setSingleStep(1);
+    modeSlider_->setPageStep(1);
+    modeSlider_->setFocusPolicy(Qt::NoFocus);
+    modeSlider_->setMinimumWidth(140);
+    modeSlider_->setMaximumWidth(220);
+    modeLayout->addStretch(1);
+    modeLayout->addWidget(singlePageLabel_);
+    modeLayout->addWidget(modeSlider_);
+    modeLayout->addWidget(multiPageLabel_);
+    modeLayout->addStretch(1);
+
+    extrasLayout->addWidget(pageRow_);
+    extrasLayout->addWidget(modeRow);
+
+    upperLayout->addWidget(optionsHost);
+    upperLayout->addWidget(extrasHost_);
+    cardLayout->addWidget(upperSection_);
+
+    sectionDivider_ = new QFrame(card_);
+    sectionDivider_->setObjectName(QStringLiteral("sectionDivider"));
+    sectionDivider_->setFrameShape(QFrame::NoFrame);
+    sectionDivider_->setFixedHeight(1);
+    sectionDivider_->setStyleSheet(QStringLiteral("background-color: #E4E9F0;"));
+    cardLayout->addWidget(sectionDivider_);
+
+    auto* lowerLayout = new QHBoxLayout();
+    lowerLayout->setContentsMargins(0, 0, 0, 0);
+    lowerLayout->setSpacing(2);
+    lowerLayout->addStretch(1);
+
+    appIconButton_ = new QToolButton(card_);
+    appIconButton_->setObjectName(QStringLiteral("toolAppIcon"));
+    appIconButton_->setIcon(appIcon());
+    appIconButton_->setIconSize(QSize(32, 32));
+    appIconButton_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    appIconButton_->setAutoRaise(true);
+    appIconButton_->setFocusPolicy(Qt::NoFocus);
+    appIconButton_->setToolTip(uiText(i18n::Key::DragToolbarTooltip));
+    appIconButton_->setCursor(Qt::OpenHandCursor);
+    appIconButton_->setFixedSize(40, 46);
+    appIconButton_->installEventFilter(this);
+    lowerLayout->addWidget(appIconButton_, 0, Qt::AlignVCenter);
+    lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
+
+    mouseButton_ = makeButton(
+        uiText(i18n::Key::ToolMouse),
+        QStringLiteral("toolMouse"),
+        false,
+        uiText(i18n::Key::DesktopPointerTooltip));
+    lassoButton_ = makeButton(
+        uiText(i18n::Key::ToolLasso),
+        QStringLiteral("toolLasso"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+    adjustButton_ = makeButton(
+        uiText(i18n::Key::ToolAdjust),
+        QStringLiteral("toolAdjust"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+    penButton_ = makeButton(
+        uiText(i18n::Key::ToolPen),
+        QStringLiteral("toolPen"),
+        true);
+    areaButton_ = makeButton(
+        uiText(i18n::Key::EraserArea),
+        QStringLiteral("toolEraserArea"),
+        true);
+    lineButton_ = makeButton(
+        uiText(i18n::Key::EraserLine),
+        QStringLiteral("toolEraserLine"),
+        true);
+    clearButton_ = makeButton(
+        uiText(i18n::Key::Clear),
+        QStringLiteral("toolClear"),
+        false);
+    undoButton_ = makeButton(
+        uiText(i18n::Key::Undo),
+        QStringLiteral("toolUndo"),
+        false);
+    redoButton_ = makeButton(
+        uiText(i18n::Key::Redo),
+        QStringLiteral("toolRedo"),
+        false);
+    mathButton_ = makeButton(
+        uiText(i18n::Key::ToolMathDraw),
+        QStringLiteral("toolMath"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+    openFileButton_ = makeButton(
+        uiText(i18n::Key::ToolOpenFile),
+        QStringLiteral("toolOpenFile"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+    toolsButton_ = makeButton(
+        uiText(i18n::Key::ToolTools),
+        QStringLiteral("toolTools"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+    exitButton_ = makeButton(
+        uiText(i18n::Key::ToolExitWhiteboard),
+        QStringLiteral("toolExitWhiteboard"),
+        false,
+        uiText(i18n::Key::ExitWhiteboardTooltip));
+    hideButton_ = makeButton(
+        uiText(i18n::Key::ToolHide),
+        QStringLiteral("toolHide"),
+        false,
+        uiText(i18n::Key::PlaceholderTooltip));
+
+    lowerLayout->addWidget(mouseButton_);
+    lowerLayout->addWidget(lassoButton_);
+    lowerLayout->addWidget(adjustButton_);
+    lowerLayout->addWidget(penButton_);
+    lowerLayout->addWidget(areaButton_);
+    lowerLayout->addWidget(lineButton_);
+    lowerLayout->addWidget(clearButton_);
+    lowerLayout->addWidget(undoButton_);
+    lowerLayout->addWidget(redoButton_);
+    lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
+    lowerLayout->addWidget(mathButton_);
+    lowerLayout->addWidget(openFileButton_);
+    lowerLayout->addWidget(toolsButton_);
+    lowerLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
+    lowerLayout->addWidget(exitButton_);
+    lowerLayout->addWidget(hideButton_);
+    lowerLayout->addStretch(1);
+    cardLayout->addLayout(lowerLayout);
+
+    mouseButton_->setIcon(makeIcon(ToolIcon::Mouse, kNormalIconColor));
+    lassoButton_->setIcon(makeIcon(ToolIcon::Lasso, kNormalIconColor));
+    adjustButton_->setIcon(makeIcon(ToolIcon::Adjust, kNormalIconColor));
+    clearButton_->setIcon(makeIcon(ToolIcon::Clear, kClearIconColor));
+    undoButton_->setIcon(makeIcon(ToolIcon::Undo, kNormalIconColor));
+    redoButton_->setIcon(makeIcon(ToolIcon::Redo, kNormalIconColor));
+    mathButton_->setIcon(makeIcon(ToolIcon::MathDraw, kNormalIconColor));
+    openFileButton_->setIcon(makeIcon(ToolIcon::OpenFile, kNormalIconColor));
+    toolsButton_->setIcon(makeIcon(ToolIcon::Tools, kNormalIconColor));
+    exitButton_->setIcon(makeIcon(ToolIcon::ExitWhiteboard, kNormalIconColor));
+    hideButton_->setIcon(makeIcon(ToolIcon::Hide, kNormalIconColor));
+
+    connect(mouseButton_, &QToolButton::clicked, this, [this]() {
+        if (onMouseModeRequested) {
+            onMouseModeRequested();
+        }
+    });
+    connect(penButton_, &QToolButton::clicked, this, [this]() {
+        if (onToolSelected) {
+            onToolSelected(core::Tool::Pen);
+        }
+    });
+    connect(areaButton_, &QToolButton::clicked, this, [this]() {
+        if (onToolSelected) {
+            onToolSelected(core::Tool::EraserArea);
+        }
+    });
+    connect(lineButton_, &QToolButton::clicked, this, [this]() {
+        if (onToolSelected) {
+            onToolSelected(core::Tool::EraserLine);
+        }
+    });
+    connect(clearButton_, &QToolButton::clicked, this, [this]() {
+        if (onClearRequested) {
+            onClearRequested();
+        }
+    });
+    connect(undoButton_, &QToolButton::clicked, this, [this]() {
+        if (onUndoRequested) {
+            onUndoRequested();
+        }
+    });
+    connect(redoButton_, &QToolButton::clicked, this, [this]() {
+        if (onRedoRequested) {
+            onRedoRequested();
+        }
+    });
+    connect(exitButton_, &QToolButton::clicked, this, [this]() {
+        if (onExitWhiteboardRequested) {
+            onExitWhiteboardRequested();
+        }
+    });
+    connect(previousPageButton_, &QToolButton::clicked, this, [this]() {
+        if (onPreviousPageRequested) {
+            onPreviousPageRequested();
+        }
+    });
+    connect(nextPageButton_, &QToolButton::clicked, this, [this]() {
+        if (onNextOrNewPageRequested) {
+            onNextOrNewPageRequested();
+        }
+    });
+    connect(pageButton_, &QToolButton::clicked, this, [this]() {
+        showPageMenu();
+    });
+    connect(modeSlider_, &QSlider::valueChanged, this, [this](int value) {
+        if (onCanvasModeChanged) {
+            onCanvasModeChanged(value != 0);
+        }
+    });
+
+    // 工具栏窗口成为活动窗口时，也保留撤销 / 重做快捷键。
+    auto* undoShortcut = new QShortcut(QKeySequence::Undo, this);
+    undoShortcut->setContext(Qt::WindowShortcut);
+    connect(undoShortcut, &QShortcut::activated, this, [this]() {
+        if (onUndoRequested) {
+            onUndoRequested();
+        }
+    });
+    auto* redoShortcut = new QShortcut(QKeySequence::Redo, this);
+    redoShortcut->setContext(Qt::WindowShortcut);
+    connect(redoShortcut, &QShortcut::activated, this, [this]() {
+        if (onRedoRequested) {
+            onRedoRequested();
+        }
+    });
+}
+
+void FloatingToolbar::applyStyle() {
+    setStyleSheet(QStringLiteral(R"(
+        #toolbarCard {
+            background-color: #F8FAFC;
+            border: 1px solid #D7DDE7;
+            border-radius: 18px;
+        }
+        QLabel {
+            color: #1F2937;
+            font-size: 9.5pt;
+        }
+        QLabel:disabled {
+            color: #9CA3AF;
+        }
+        QToolButton {
+            color: #1F2937;
+            background-color: transparent;
+            border: none;
+            border-radius: 10px;
+            padding: 3px 5px;
+            font-size: 9pt;
+        }
+        QToolButton:hover {
+            background-color: #EEF2F7;
+        }
+        QToolButton:pressed {
+            background-color: #E2E8F0;
+        }
+        QToolButton:checked {
+            background-color: #E8F0FE;
+            color: #2563EB;
+        }
+        QToolButton:disabled {
+            color: #9CA3AF;
+        }
+        QToolButton#toolClear {
+            color: #DC2626;
+        }
+        QToolButton#toolClear:disabled {
+            color: #9CA3AF;
+        }
+        QToolButton#toolAppIcon {
+            padding: 0px;
+            border-radius: 10px;
+        }
+        QToolButton#pagePreviousButton,
+        QToolButton#pageNextButton {
+            min-width: 28px;
+            max-width: 28px;
+            min-height: 28px;
+            max-height: 28px;
+            padding: 0px;
+            border-radius: 8px;
+            color: #475569;
+        }
+        QToolButton#pageLabelButton {
+            min-height: 28px;
+            padding: 2px 8px;
+            border-radius: 8px;
+            color: #1F2937;
+        }
+        QToolButton#pageLabelButton:hover {
+            background-color: #EEF2F7;
+        }
+        QPushButton[role="step"] {
+            background-color: transparent;
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            color: #1F2937;
+            padding: 0px;
+            font-weight: 600;
+        }
+        QPushButton[role="step"]:hover {
+            background-color: #EEF2F7;
+        }
+        QPushButton[role="step"]:disabled {
+            color: #CBD5E1;
+            border-color: #E2E8F0;
+        }
+        QPushButton#eraserClearButton {
+            background-color: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 3px 6px;
+            color: #DC2626;
+            font-size: 9pt;
+        }
+        QPushButton#eraserClearButton:hover {
+            background-color: #FEF2F2;
+        }
+        QPushButton#eraserClearButton:disabled {
+            color: #9CA3AF;
+        }
+        QCheckBox {
+            color: #1F2937;
+            font-size: 9.5pt;
+            spacing: 6px;
+        }
+        QCheckBox:disabled {
+            color: #9CA3AF;
+        }
+        QCheckBox::indicator {
+            width: 14px;
+            height: 14px;
+            border: 1px solid #94A3B8;
+            border-radius: 3px;
+            background-color: #FFFFFF;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #2563EB;
+        }
+        QCheckBox::indicator:checked {
+            border-color: #2563EB;
+            background-color: #2563EB;
+            image: url(:/assets/check.svg);
+        }
+        QCheckBox::indicator:disabled {
+            background-color: #E5E7EB;
+            border-color: #CBD5E1;
+        }
+        QSlider::groove:horizontal {
+            height: 4px;
+            background: #DCE3EC;
+            border-radius: 2px;
+        }
+        QSlider::sub-page:horizontal {
+            background: #2563EB;
+            border-radius: 2px;
+        }
+        QSlider::handle:horizontal {
+            width: 12px;
+            height: 12px;
+            margin: -6px 0;
+            border: 2px solid #2563EB;
+            border-radius: 8px;
+            background: #FFFFFF;
+        }
+        QSlider::handle:horizontal:disabled {
+            border-color: #CBD5E1;
+        }
+        QSlider::sub-page:horizontal:disabled {
+            background: #CBD5E1;
+        }
+        QMenu#pageMenu {
+            background-color: #FFFFFF;
+            border: 1px solid #D7DDE7;
+            padding: 6px;
+            border-radius: 8px;
+        }
+        QMenu#pageMenu::item {
+            padding: 6px 24px 6px 12px;
+            border-radius: 6px;
+            color: #1F2937;
+        }
+        QMenu#pageMenu::item:selected {
+            background-color: #EEF2F7;
+        }
+    )"));
+}
+
+void FloatingToolbar::setWorkspaceMode(WorkspaceMode mode) {
+    workspaceMode_ = mode;
+    updateVisibility();
+    updateToolUi();
+    refreshGeometry();
+}
+
+void FloatingToolbar::setActiveTool(core::Tool tool) {
+    activeTool_ = tool;
+    updateToolUi();
+    refreshGeometry();
+}
+
+void FloatingToolbar::setHistoryState(bool canUndo, bool canRedo, bool canClear) {
+    undoButton_->setEnabled(canUndo);
+    redoButton_->setEnabled(canRedo);
+    clearButton_->setEnabled(canClear);
+    eraserOptions_->setClearEnabled(canClear);
+}
+
+void FloatingToolbar::setPageInfo(int currentPage, int pageCount) {
+    pageCount_ = std::max(1, pageCount);
+    currentPage_ = std::clamp(currentPage, 0, pageCount_ - 1);
+
+    pageButton_->setText(
+        uiText(i18n::Key::PageIndicator)
+            .arg(currentPage_ + 1)
+            .arg(pageCount_));
+    previousPageButton_->setEnabled(currentPage_ > 0);
+    refreshGeometry();
+}
+
+void FloatingToolbar::setCanvasMode(bool multiPage) {
+    multiPage_ = multiPage;
+    {
+        const QSignalBlocker blocker(modeSlider_);
+        modeSlider_->setValue(multiPage_ ? 1 : 0);
+    }
+    updateModeLabelStyles();
+    updateVisibility();
+    refreshGeometry();
+}
+
+void FloatingToolbar::setPenState(const QColor& color, int opacity, int width) {
+    penOptions_->setColor(color);
+    penOptions_->setOpacity(opacity);
+    penOptions_->setWidth(width);
+}
+
+void FloatingToolbar::setEraserWidth(int width) {
+    eraserOptions_->setWidth(width);
+}
+
+void FloatingToolbar::updateVisibility() {
+    const bool whiteboard = workspaceMode_ == WorkspaceMode::Whiteboard;
+    const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
+    const bool fullToolbar = !pointerOnly;
+
+    mouseButton_->setVisible(!whiteboard);
+    lassoButton_->setVisible(fullToolbar);
+    adjustButton_->setVisible(fullToolbar);
+    penButton_->setVisible(true);
+    areaButton_->setVisible(fullToolbar);
+    lineButton_->setVisible(fullToolbar);
+    clearButton_->setVisible(fullToolbar);
+    undoButton_->setVisible(fullToolbar);
+    redoButton_->setVisible(fullToolbar);
+    mathButton_->setVisible(fullToolbar);
+    openFileButton_->setVisible(fullToolbar);
+    toolsButton_->setVisible(true);
+    exitButton_->setVisible(whiteboard);
+    hideButton_->setVisible(true);
+
+    upperSection_->setVisible(fullToolbar);
+    sectionDivider_->setVisible(fullToolbar);
+    extrasHost_->setVisible(whiteboard);
+    pageRow_->setVisible(whiteboard && multiPage_);
+}
+
+void FloatingToolbar::updateToolUi() {
+    const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
+    const bool showToolSelection = !pointerOnly;
+
+    penButton_->setChecked(showToolSelection && activeTool_ == core::Tool::Pen);
+    areaButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserArea);
+    lineButton_->setChecked(showToolSelection && activeTool_ == core::Tool::EraserLine);
+
+    penOptions_->setVisible(activeTool_ == core::Tool::Pen);
+    eraserOptions_->setVisible(core::isEraserTool(activeTool_));
+    if (core::isEraserTool(activeTool_)) {
+        eraserOptions_->setMode(activeTool_);
+    }
+    eraserOptions_->setWidthEnabled(activeTool_ != core::Tool::EraserLine);
+
+    updateToolButtonIcons();
+}
+
+void FloatingToolbar::updateModeLabelStyles() {
+    const bool singleActive = !multiPage_;
+    singlePageLabel_->setStyleSheet(singleActive
+        ? QStringLiteral("color: #2563EB; font-weight: 600;")
+        : QStringLiteral("color: #64748B;"));
+    multiPageLabel_->setStyleSheet(singleActive
+        ? QStringLiteral("color: #64748B;")
+        : QStringLiteral("color: #2563EB; font-weight: 600;"));
+}
+
+void FloatingToolbar::updateToolButtonIcons() {
+    const bool pointerOnly = workspaceMode_ == WorkspaceMode::DesktopPointer;
+    const bool penActive = !pointerOnly && activeTool_ == core::Tool::Pen;
+    const bool areaActive = !pointerOnly && activeTool_ == core::Tool::EraserArea;
+    const bool lineActive = !pointerOnly && activeTool_ == core::Tool::EraserLine;
+
+    penButton_->setIcon(makeIcon(ToolIcon::Pen, penActive ? kActiveIconColor : kNormalIconColor));
+    areaButton_->setIcon(makeIcon(
+        ToolIcon::EraserArea,
+        areaActive ? kActiveIconColor : kNormalIconColor));
+    lineButton_->setIcon(makeIcon(
+        ToolIcon::EraserLine,
+        lineActive ? kActiveIconColor : kNormalIconColor));
+}
+
+void FloatingToolbar::refreshGeometry() {
+    if (layout()) {
+        layout()->activate();
+    }
+
+    const QRect before = geometry();
+    adjustSize();
+    if (isVisible() && before.width() > 0 && before.height() > 0) {
+        const int newX = before.x() + (before.width() - width()) / 2;
+        const int newY = before.bottom() - height() + 1;
+        move(newX, newY);
+    }
+}
+
+void FloatingToolbar::placeDefault(bool whiteboardMode) {
+    if (layout()) {
+        layout()->activate();
+    }
+    adjustSize();
+
+    QScreen* screen = QGuiApplication::primaryScreen();
+    if (screen == nullptr) {
+        return;
+    }
+
+    const QRect screenRect = screen->geometry();
+    const QRect available = screen->availableGeometry();
+    // 白板窗口本身给任务栏留出了高度；桌面模式再按需求往上让一个任务栏高度。
+    const int taskbarInset = std::max(0, screenRect.bottom() - available.bottom());
+    const int margin = 10;
+
+    const int bottom = available.bottom() - margin
+        - (whiteboardMode ? 0 : taskbarInset);
+    int x = available.center().x() - width() / 2;
+    int y = bottom - height() + 1;
+    x = std::clamp(x, available.left(), std::max(available.left(), available.right() - width() + 1));
+    y = std::clamp(y, available.top(), std::max(available.top(), available.bottom() - height() + 1));
+    move(x, y);
+}
+
+void FloatingToolbar::showPageMenu() {
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("pageMenu"));
+    menu.setWindowFlag(Qt::WindowStaysOnTopHint, true);
+
+    for (int i = 0; i < pageCount_; ++i) {
+        QAction* action = menu.addAction(
+            uiText(i18n::Key::PageNumber).arg(i + 1));
+        action->setCheckable(true);
+        action->setChecked(i == currentPage_);
+        connect(action, &QAction::triggered, this, [this, i]() {
+            if (onPageSelected) {
+                onPageSelected(i);
+            }
+        });
+    }
+
+    const QPoint global = pageButton_->mapToGlobal(
+        QPoint(0, pageButton_->height()));
+    menu.exec(global);
+}
+
+bool FloatingToolbar::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == appIconButton_) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                dragging_ = true;
+                dragStartGlobal_ = mouse->globalPosition().toPoint();
+                dragStartWindow_ = pos();
+                appIconButton_->setCursor(Qt::ClosedHandCursor);
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseMove && dragging_) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            const QPoint delta = mouse->globalPosition().toPoint() - dragStartGlobal_;
+            move(dragStartWindow_ + delta);
+            return true;
+        } else if (event->type() == QEvent::MouseButtonRelease && dragging_) {
+            finishDrag();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void FloatingToolbar::finishDrag() {
+    dragging_ = false;
+    appIconButton_->setCursor(Qt::OpenHandCursor);
+}
+
+} // namespace lc::qt
