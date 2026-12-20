@@ -1,0 +1,517 @@
+#include "core/ActiveStroke.h"
+#include "core/Bounds.h"
+#include "core/CanvasController.h"
+#include "core/Document.h"
+#include "core/Inertia.h"
+#include "core/TileCache.h"
+#include "core/Transform2D.h"
+#include "core/TwoFingerGesture.h"
+#include "core/VelocityTracker.h"
+#include "core/Viewport.h"
+
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <numbers>
+
+namespace {
+
+int gChecks = 0;
+int gFailures = 0;
+
+#define CHECK(...)                                                                      \
+    do {                                                                                \
+        ++gChecks;                                                                      \
+        if (!(__VA_ARGS__)) {                                                           \
+            ++gFailures;                                                                \
+            std::cerr << __FILE__ << ':' << __LINE__                                    \
+                      << ": CHECK failed: " #__VA_ARGS__ << '\n';                       \
+        }                                                                               \
+    } while (false)
+
+bool nearValue(double a, double b, double epsilon = 1e-6) {
+    return std::abs(a - b) <= epsilon;
+}
+
+bool nearVec(const lc::core::Vec2& a, const lc::core::Vec2& b, double epsilon = 1e-6) {
+    return nearValue(a.x, b.x, epsilon) && nearValue(a.y, b.y, epsilon);
+}
+
+using namespace lc::core;
+
+PointerEvent mouseEvent(PointerPhase phase, const Vec2& position, double timeSeconds) {
+    PointerEvent event;
+    event.id = 0;
+    event.phase = phase;
+    event.position = position;
+    event.pressure = 1.0f;
+    event.timeSeconds = timeSeconds;
+    event.kind = PointerKind::Mouse;
+    return event;
+}
+
+PointerEvent touchEvent(
+    PointerId id,
+    PointerPhase phase,
+    const Vec2& position,
+    double timeSeconds) {
+    PointerEvent event;
+    event.id = id;
+    event.phase = phase;
+    event.position = position;
+    event.pressure = 1.0f;
+    event.timeSeconds = timeSeconds;
+    event.kind = PointerKind::Touch;
+    return event;
+}
+
+void testTransform2D() {
+    Transform2D transform;
+    const Vec2 anchor{320.0, 240.0};
+    const Vec2 contentAtAnchor = transform.inverseMap(anchor);
+
+    CHECK(transform.zoomAt(anchor, 2.0));
+    CHECK(nearValue(transform.scale(), 2.0));
+    CHECK(nearVec(transform.map(contentAtAnchor), anchor));
+
+    CHECK(transform.rotateAt(anchor, std::numbers::pi / 2.0));
+    CHECK(nearValue(transform.rotation(), std::numbers::pi / 2.0));
+    CHECK(nearVec(transform.map(contentAtAnchor), anchor));
+
+    transform.panBy({15.0, -5.0});
+    const Vec2 content{37.5, -12.25};
+    CHECK(nearVec(transform.inverseMap(transform.map(content)), content));
+    CHECK(nearVec(transform.map(transform.inverseMap(anchor)), anchor));
+
+    const Transform2D rotated = transform;
+    CHECK(rotated.scale() == transform.scale());
+
+    for (int i = 0; i < 20; ++i) {
+        transform.zoomAt(anchor, 2.0);
+    }
+    CHECK(nearValue(transform.scale(), Transform2D::kMaxScale));
+
+    for (int i = 0; i < 40; ++i) {
+        transform.zoomAt(anchor, 0.5);
+    }
+    CHECK(nearValue(transform.scale(), Transform2D::kMinScale));
+
+    transform.reset();
+    CHECK(nearValue(transform.scale(), 1.0));
+    CHECK(nearValue(transform.rotation(), 0.0));
+    CHECK(nearVec(transform.translation(), {}));
+}
+
+void testActiveStrokeChunking() {
+    Brush brush;
+    brush.width = 4.0;
+    ActiveStroke active(7, 3, brush, 1000);
+
+    CHECK(active.empty());
+    CHECK(active.pointCount() == 0);
+    CHECK(active.chunkCount() == 0);
+
+    for (int i = 0; i < 600; ++i) {
+        Point point;
+        point.x = i * 0.5;
+        point.y = i * 0.25;
+        point.pressure = 0.5f;
+        point.timeMs = static_cast<std::uint32_t>(i);
+        active.append(point);
+    }
+
+    CHECK(!active.empty());
+    CHECK(active.pointCount() == 600);
+    CHECK(active.chunkCount() == 3);
+
+    const Stroke stroke = active.finish();
+    CHECK(stroke.id == 7);
+    CHECK(stroke.layerId == 3);
+    CHECK(stroke.startTimeMs == 1000);
+    CHECK(stroke.points.size() == 600);
+    CHECK(nearValue(stroke.points[256].x, 128.0));
+    CHECK(nearValue(stroke.points[599].y, 149.75));
+    CHECK(stroke.points[500].timeMs == 500);
+    CHECK(stroke.bbox.minX <= -3.0);
+    CHECK(nearValue(stroke.bbox.minX, -3.0));
+    CHECK(nearValue(stroke.bbox.maxX, 299.5 + 3.0));
+    CHECK(nearValue(stroke.bbox.maxY, 149.75 + 3.0));
+
+    // finish() 不破坏活跃笔迹，活跃数据仍然保持分块。
+    CHECK(active.pointCount() == 600);
+    CHECK(active.chunkCount() == 3);
+}
+
+void testVelocityTracker() {
+    VelocityTracker tracker;
+    CHECK(nearVec(tracker.velocity(0.0), {}));
+
+    tracker.addSample({0.0, 0.0}, 0.0);
+    CHECK(nearVec(tracker.velocity(0.01), {}));
+    tracker.addSample({10.0, 0.0}, 0.02);
+    tracker.addSample({30.0, 0.0}, 0.04);
+
+    const Vec2 velocity = tracker.velocity(0.045);
+    CHECK(nearValue(velocity.x, 750.0, 1.0));
+    CHECK(nearValue(velocity.y, 0.0, 1e-6));
+
+    // 停顿一段时间后松手，不应再产生甩动速度。
+    CHECK(nearVec(tracker.velocity(0.2), {}));
+
+    tracker.reset();
+    tracker.addSample({0.0, 0.0}, 0.0);
+    tracker.addSample({10.0, 0.0}, 0.1);
+    tracker.addSample({20.0, 0.0}, 0.2);
+    CHECK(nearValue(tracker.velocity(0.205).x, 100.0, 1.0));
+}
+
+void testInertia() {
+    Inertia inertia;
+    CHECK(nearValue(inertia.damping(), Inertia::kDefaultDamping));
+
+    inertia.start({10.0, 0.0});
+    CHECK(!inertia.active());
+    CHECK(nearVec(inertia.advance(0.016), {}));
+
+    inertia.start({1000.0, 0.0});
+    CHECK(inertia.active());
+
+    double totalDistance = 0.0;
+    int steps = 0;
+    while (inertia.active() && steps < 1000) {
+        const Vec2 delta = inertia.advance(1.0 / 60.0);
+        totalDistance += delta.x;
+        ++steps;
+    }
+    CHECK(!inertia.active());
+    CHECK(steps > 0);
+    CHECK(steps < 200);
+    // 解析积分下，滑行总距离约为 (v0 - vStop) / damping。
+    CHECK(totalDistance > 218.0);
+    CHECK(totalDistance < 222.5);
+    CHECK(nearVec(inertia.velocity(), {}, 1e-6));
+
+    inertia.start({1000.0, 0.0});
+    inertia.stop();
+    CHECK(!inertia.active());
+    CHECK(nearVec(inertia.advance(0.016), {}));
+
+    inertia.start({5000.0, 0.0});
+    inertia.setDamping(2.0);
+    CHECK(nearValue(inertia.damping(), 2.0));
+    const Vec2 first = inertia.advance(0.5);
+    CHECK(first.x > 0.0);
+    CHECK(inertia.active());
+    CHECK(inertia.velocity().x > 0.0);
+}
+
+void testTileMathAndDirtyState() {
+    CHECK(TileCache::tileFor({0.0, 0.0}) == TileKey{0, 0});
+    CHECK(TileCache::tileFor({255.9, 255.9}) == TileKey{0, 0});
+    CHECK(TileCache::tileFor({256.0, -0.1}) == TileKey{1, -1});
+    CHECK(TileCache::tileFor({-1.0, -256.0}) == TileKey{-1, -1});
+
+    const Bounds tileBounds = TileCache::tileContentBounds({1, -1});
+    CHECK(nearValue(tileBounds.minX, 256.0));
+    CHECK(nearValue(tileBounds.minY, -256.0));
+    CHECK(nearValue(tileBounds.maxX, 512.0));
+    CHECK(nearValue(tileBounds.maxY, 0.0));
+
+    const std::vector<TileKey> singleTile = TileCache::tilesCovering({10.0, 10.0, 20.0, 20.0});
+    CHECK(singleTile.size() == 1);
+    CHECK(singleTile.front() == TileKey{0, 0});
+
+    TileCache cache;
+    Stroke stroke;
+    stroke.brush.width = 4.0;
+    stroke.points = {{256.0, 100.0, 1.0f, 0}, {270.0, 100.0, 1.0f, 10}};
+    stroke.bbox = strokeBounds(stroke.points, stroke.brush);
+
+    cache.markDirtyForStroke(stroke);
+    CHECK(cache.entryCount() == 2);
+    CHECK(cache.hasTile({0, 0}));
+    CHECK(cache.hasTile({1, 0}));
+    CHECK(cache.isDirty({0, 0}));
+    CHECK(cache.isDirty({1, 0}));
+
+    cache.markClean({0, 0});
+    CHECK(!cache.isDirty({0, 0}));
+    cache.invalidateAll();
+    CHECK(cache.isDirty({0, 0}));
+    CHECK(cache.isDirty({1, 0}));
+}
+
+void testTwoFingerGesture() {
+    Viewport viewport;
+    viewport.setScreenSize(1000.0, 800.0);
+
+    TwoFingerGesture gesture;
+    gesture.begin({100.0, 100.0}, {200.0, 100.0}, 0.0);
+    TwoFingerGesture::UpdateResult result =
+        gesture.update({150.0, 140.0}, {250.0, 140.0}, viewport, 0.016);
+    CHECK(result.panChanged);
+    CHECK(!result.scaleChanged);
+    CHECK(!result.rotationChanged);
+    CHECK(nearVec(viewport.transform().translation(), {50.0, 40.0}));
+
+    Viewport pinchViewport;
+    pinchViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture pinch;
+    pinch.begin({100.0, 100.0}, {200.0, 100.0}, 0.0);
+    const Vec2 contentAtCenter = pinchViewport.transform().inverseMap({150.0, 100.0});
+    result = pinch.update({50.0, 100.0}, {250.0, 100.0}, pinchViewport, 0.016);
+    CHECK(result.scaleChanged);
+    CHECK(!result.rotationChanged);
+    CHECK(nearValue(pinchViewport.transform().scale(), 2.0));
+    CHECK(nearVec(pinchViewport.transform().map(contentAtCenter), {150.0, 100.0}));
+
+    Viewport rotateViewport;
+    rotateViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture rotate;
+    rotate.begin({100.0, 100.0}, {200.0, 100.0}, 0.0);
+    const Vec2 contentAtRotateCenter = rotateViewport.transform().inverseMap({150.0, 100.0});
+    result = rotate.update({150.0, 50.0}, {150.0, 150.0}, rotateViewport, 0.016);
+    CHECK(result.rotationChanged);
+    CHECK(nearValue(rotateViewport.transform().rotation(), std::numbers::pi / 2.0));
+    CHECK(nearVec(rotateViewport.transform().map(contentAtRotateCenter), {150.0, 100.0}));
+
+    Viewport velocityViewport;
+    velocityViewport.setScreenSize(1000.0, 800.0);
+    TwoFingerGesture flick;
+    flick.begin({0.0, 0.0}, {100.0, 0.0}, 0.0);
+    flick.update({20.0, 0.0}, {120.0, 0.0}, velocityViewport, 0.016);
+    flick.update({40.0, 0.0}, {140.0, 0.0}, velocityViewport, 0.032);
+    const Vec2 releaseVelocity = flick.end(0.036);
+    CHECK(nearValue(releaseVelocity.x, 1250.0, 1.0));
+    CHECK(!flick.active());
+}
+
+void testControllerDrawing() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {100.0, 100.0}, 1.0));
+    CHECK(controller.activeStrokes().size() == 1);
+    controller.handlePointerMove(mouseEvent(PointerPhase::Move, {110.0, 120.0}, 1.01));
+    controller.handlePointerMove(mouseEvent(PointerPhase::Move, {130.0, 140.0}, 1.02));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {130.0, 140.0}, 1.03));
+
+    CHECK(controller.activeStrokes().empty());
+    CHECK(controller.document().strokes().size() == 1);
+    const Stroke& stroke = controller.document().strokes().front();
+    // 抬笔只负责结束笔迹；最后一个移动事件的位置就是终点。
+    CHECK(stroke.points.size() == 3);
+    CHECK(stroke.startTimeMs == 1000);
+    CHECK(stroke.points[0].timeMs == 0);
+    CHECK(stroke.points[1].timeMs == 10);
+    CHECK(stroke.points[2].timeMs == 20);
+    CHECK(nearValue(stroke.bbox.minX, 97.5));
+    CHECK(nearValue(stroke.bbox.maxX, 132.5));
+    CHECK(nearValue(stroke.bbox.maxY, 142.5));
+
+    CHECK(controller.tileCache().hasTile({0, 0}));
+    CHECK(controller.tileCache().isDirty({0, 0}));
+    controller.markTileClean({0, 0});
+    CHECK(!controller.tileCache().isDirty({0, 0}));
+
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {50.0, 50.0}, 2.0));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {50.0, 50.0}, 2.01));
+    CHECK(controller.document().strokes().size() == 2);
+    CHECK(controller.tileCache().isDirty({0, 0}));
+    CHECK(controller.useTileCache());
+}
+
+void testControllerInertiaAndStop() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    controller.startInertia({600.0, 0.0});
+    CHECK(controller.inertiaActive());
+    const Vec2 before = controller.viewport().transform().translation();
+    controller.advanceInertia(1.0 / 60.0);
+    const Vec2 after = controller.viewport().transform().translation();
+    CHECK(after.x > before.x + 5.0);
+    CHECK(nearValue(after.y, before.y));
+    CHECK(controller.inertiaActive());
+
+    // 按下立即停止惯性，但这一下不落笔。
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {200.0, 200.0}, 0.0));
+    CHECK(!controller.inertiaActive());
+    CHECK(controller.activeStrokes().empty());
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {200.0, 200.0}, 0.01));
+    CHECK(controller.document().strokes().empty());
+
+    // 再一次按下则可以正常画。
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {200.0, 200.0}, 0.02));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {200.0, 200.0}, 0.03));
+    CHECK(controller.document().strokes().size() == 1);
+
+    // 触摸按下同样立即停止惯性，且不会留下点。
+    controller.startInertia({600.0, 0.0});
+    CHECK(controller.inertiaActive());
+    controller.handlePointerDown(touchEvent(1, PointerPhase::Down, {300.0, 300.0}, 0.1));
+    CHECK(!controller.inertiaActive());
+    CHECK(controller.activeStrokes().empty());
+    controller.handlePointerUp(touchEvent(1, PointerPhase::Up, {300.0, 300.0}, 0.11));
+    CHECK(controller.document().strokes().size() == 1);
+}
+
+void testControllerTwoFingerScaleAndTileInvalidation() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {100.0, 100.0}, 0.0));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {100.0, 100.0}, 0.01));
+    CHECK(controller.document().strokes().size() == 1);
+    controller.markTileClean({0, 0});
+    CHECK(!controller.tileCache().isDirty({0, 0}));
+
+    const PointerId firstFinger = 1;
+    const PointerId secondFinger = 2;
+    controller.handlePointerDown(
+        touchEvent(firstFinger, PointerPhase::Down, {100.0, 100.0}, 0.10));
+    CHECK(controller.activeStrokes().size() == 1);
+
+    // 第二根手指按下：取消未完成的单指笔迹，进入双指手势。
+    controller.handlePointerDown(
+        touchEvent(secondFinger, PointerPhase::Down, {300.0, 100.0}, 0.11));
+    CHECK(controller.activeStrokes().empty());
+    CHECK(controller.isTouchGestureActive());
+    CHECK(controller.useTileCache());
+
+    // 两指从 (100, 300) 对称张开到 (0, 400)：整体放大到 2 倍。
+    controller.handlePointerMove(
+        touchEvent(firstFinger, PointerPhase::Move, {0.0, 100.0}, 0.12));
+    CHECK(controller.isTouchGestureActive());
+    CHECK(!controller.useTileCache());
+
+    controller.handlePointerMove(
+        touchEvent(secondFinger, PointerPhase::Move, {400.0, 100.0}, 0.13));
+    CHECK(nearValue(controller.viewport().transform().scale(), 2.0));
+    CHECK(nearValue(controller.viewport().transform().translation().x, -200.0));
+    CHECK(nearValue(controller.viewport().transform().translation().y, -100.0));
+
+    // 先抬起一根手指：手势结束，tile 按新比例全部标脏，但剩下那根手指不能开始画。
+    controller.handlePointerUp(
+        touchEvent(firstFinger, PointerPhase::Up, {0.0, 100.0}, 0.14));
+    CHECK(!controller.isTouchGestureActive());
+    CHECK(controller.useTileCache());
+    CHECK(controller.tileCache().isDirty({0, 0}));
+    CHECK(controller.activeStrokes().empty());
+
+    controller.handlePointerMove(
+        touchEvent(secondFinger, PointerPhase::Move, {420.0, 100.0}, 0.145));
+    CHECK(controller.activeStrokes().empty());
+
+    controller.handlePointerUp(
+        touchEvent(secondFinger, PointerPhase::Up, {420.0, 100.0}, 0.15));
+    CHECK(controller.activeStrokes().empty());
+    CHECK(controller.document().strokes().size() == 1);
+    controller.stopInertia();
+
+    // 全部抬起后，新的一根手指恢复书写。
+    controller.handlePointerDown(
+        touchEvent(3, PointerPhase::Down, {500.0, 500.0}, 0.2));
+    controller.handlePointerUp(
+        touchEvent(3, PointerPhase::Up, {500.0, 500.0}, 0.21));
+    CHECK(controller.document().strokes().size() == 2);
+}
+
+void testWheelZoomInvalidatesTiles() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    controller.handlePointerDown(mouseEvent(PointerPhase::Down, {100.0, 100.0}, 0.0));
+    controller.handlePointerUp(mouseEvent(PointerPhase::Up, {100.0, 100.0}, 0.01));
+    controller.markTileClean({0, 0});
+
+    CHECK(controller.rotateAt({500.0, 400.0}, 0.3));
+    CHECK(!controller.tileCache().isDirty({0, 0}));
+
+    CHECK(controller.zoomAt({500.0, 400.0}, 2.0));
+    CHECK(nearValue(controller.viewport().transform().scale(), 2.0));
+    CHECK(controller.tileCache().isDirty({0, 0}));
+
+    controller.resetView();
+    CHECK(nearValue(controller.viewport().transform().scale(), 1.0));
+    CHECK(nearValue(controller.viewport().transform().rotation(), 0.0));
+    CHECK(nearVec(controller.viewport().transform().translation(), {}));
+}
+
+void testControllerGestureReleaseInertia() {
+    CanvasController controller;
+    controller.setViewportSize(1000.0, 800.0);
+
+    const PointerId firstFinger = 1;
+    const PointerId secondFinger = 2;
+    controller.handlePointerDown(
+        touchEvent(firstFinger, PointerPhase::Down, {100.0, 100.0}, 0.10));
+    controller.handlePointerDown(
+        touchEvent(secondFinger, PointerPhase::Down, {200.0, 100.0}, 0.11));
+    CHECK(controller.isTouchGestureActive());
+
+    // 两指依次向右移动，让双指中点获得明显的右向速度。
+    controller.handlePointerMove(
+        touchEvent(firstFinger, PointerPhase::Move, {150.0, 100.0}, 0.12));
+    controller.handlePointerMove(
+        touchEvent(secondFinger, PointerPhase::Move, {250.0, 100.0}, 0.13));
+
+    // 第一根手指抬起时，还有手指在屏幕上，因此不能开始滑。
+    controller.handlePointerUp(
+        touchEvent(firstFinger, PointerPhase::Up, {150.0, 100.0}, 0.14));
+    CHECK(!controller.isTouchGestureActive());
+    CHECK(!controller.inertiaActive());
+
+    // 最后一根手指很快离开，这时才开始平移惯性。
+    controller.handlePointerUp(
+        touchEvent(secondFinger, PointerPhase::Up, {250.0, 100.0}, 0.15));
+    CHECK(controller.inertiaActive());
+
+    const Vec2 before = controller.viewport().transform().translation();
+    controller.advanceInertia(1.0 / 60.0);
+    const Vec2 after = controller.viewport().transform().translation();
+    CHECK(after.x > before.x);
+    CHECK(nearValue(after.y, before.y));
+}
+
+void testViewportVisibleBounds() {
+    Viewport viewport;
+    viewport.setScreenSize(800.0, 600.0);
+    const Bounds bounds = viewport.visibleContentBounds();
+    CHECK(nearValue(bounds.minX, 0.0));
+    CHECK(nearValue(bounds.minY, 0.0));
+    CHECK(nearValue(bounds.maxX, 800.0));
+    CHECK(nearValue(bounds.maxY, 600.0));
+
+    viewport.transform().zoomAt({400.0, 300.0}, 2.0);
+    const Bounds zoomed = viewport.visibleContentBounds();
+    CHECK(nearValue(zoomed.minX, 200.0));
+    CHECK(nearValue(zoomed.minY, 150.0));
+    CHECK(nearValue(zoomed.maxX, 600.0));
+    CHECK(nearValue(zoomed.maxY, 450.0));
+}
+
+} // namespace
+
+int main() {
+    testTransform2D();
+    testActiveStrokeChunking();
+    testVelocityTracker();
+    testInertia();
+    testTileMathAndDirtyState();
+    testTwoFingerGesture();
+    testControllerDrawing();
+    testControllerInertiaAndStop();
+    testControllerTwoFingerScaleAndTileInvalidation();
+    testWheelZoomInvalidatesTiles();
+    testControllerGestureReleaseInertia();
+    testViewportVisibleBounds();
+
+    if (gFailures == 0) {
+        std::cout << "All " << gChecks << " core checks passed.\n";
+        return 0;
+    }
+
+    std::cerr << gFailures << " of " << gChecks << " core checks failed.\n";
+    return 1;
+}

@@ -12,6 +12,7 @@ enum class Language {
 // UI 文本一律通过 key 获取，不在窗口代码里散落字符串。
 enum class Key {
     MainWindowTitle,
+    CanvasHint,
 };
 
 // 阶段 0 默认中文；阶段 4 接入语言切换时，由 UI 传入当前 Language。

@@ -1,7 +1,31 @@
 # 纯 C++ 核心层。这里不查找、不链接 Qt，也不允许出现 Windows 专用 API。
 add_library(lc_core STATIC
-    Core.cpp
+    ActiveStroke.cpp
+    ActiveStroke.h
+    Bounds.cpp
+    Bounds.h
+    Brush.h
+    CanvasController.cpp
+    CanvasController.h
+    Document.cpp
+    Document.h
+    Inertia.cpp
+    Inertia.h
+    PointerEvent.h
     Point.h
+    Stroke.cpp
+    Stroke.h
+    TileCache.cpp
+    TileCache.h
+    Transform2D.cpp
+    Transform2D.h
+    TwoFingerGesture.cpp
+    TwoFingerGesture.h
+    Vec2.h
+    VelocityTracker.cpp
+    VelocityTracker.h
+    Viewport.cpp
+    Viewport.h
 )
 add_library(lc::core ALIAS lc_core)
 

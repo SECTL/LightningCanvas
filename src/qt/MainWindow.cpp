@@ -1,23 +1,24 @@
 #include "qt/MainWindow.h"
 
-#include "i18n/I18n.h"
+#include "qt/CanvasWidget.h"
+#include "qt/QtI18n.h"
 
-#include <QString>
+#include <QVBoxLayout>
 
 namespace lc::qt {
-namespace {
-
-QString translated(i18n::Key key) {
-    const std::string_view text = i18n::text(key);
-    return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-} // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QWidget(parent) {
-    setWindowTitle(translated(i18n::Key::MainWindowTitle));
-    resize(960, 600);
+    setWindowTitle(uiText(i18n::Key::MainWindowTitle));
+
+    auto* canvas = new CanvasWidget(this);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(canvas);
+
+    setFocusProxy(canvas);
+    resize(1200, 800);
 }
 
 } // namespace lc::qt

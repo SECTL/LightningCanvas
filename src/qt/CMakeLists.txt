@@ -1,7 +1,12 @@
 # Qt Widgets 适配层：窗口、工具栏、Qt 渲染/输入实现。
 add_library(lc_qt STATIC
+    CanvasWidget.cpp
+    CanvasWidget.h
     MainWindow.cpp
     MainWindow.h
+    QtCanvasRenderer.cpp
+    QtCanvasRenderer.h
+    QtI18n.h
 )
 add_library(lc::qt ALIAS lc_qt)
 

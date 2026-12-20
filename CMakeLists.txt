@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.21)
 
 project(LightningCanvas VERSION 0.1.0 LANGUAGES CXX)
 
+option(LC_BUILD_TESTS "Build LightningCanvas core tests" ON)
+
 # 全项目统一使用 C++20；模块统一采用“头文件 + .cpp”，不使用 C++20 modules。
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,3 +23,8 @@ add_subdirectory(src/render)
 add_subdirectory(src/platform)
 add_subdirectory(src/qt)
 add_subdirectory(src/app)
+
+if(LC_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
