@@ -424,19 +424,22 @@ bool Eraser::lineHitsStroke(
     const Stroke& stroke,
     const Transform2D& transform,
     const Vec2& eraserFromScreen,
-    const Vec2& eraserToScreen,
-    double eraserWidthScreen) {
+    const Vec2& eraserToScreen) {
     if (stroke.points.empty()) {
         return false;
     }
 
-    const double radius = std::max(0.0, eraserWidthScreen) * 0.5;
-    const double radiusSquared = radius * radius;
+    // 普通鼠标指针的热点就是箭头尖端。让它碰到“可见墨迹”即可命中：
+    // 屏幕上的笔宽 = brush.width * 缩放，允许的容差就是半个笔宽。
+    // 这里刻意不使用橡皮滑条的粗细；线擦只认指针尖端。
+    const double renderedHalfWidth = std::max(stroke.brush.width, 0.1)
+        * transform.scale() * 0.5;
+    const double toleranceSquared = renderedHalfWidth * renderedHalfWidth;
 
     Vec2 previous = toScreen(transform, stroke.points.front());
     if (stroke.points.size() == 1) {
         return pointSegmentDistanceSquared(previous, eraserFromScreen, eraserToScreen)
-            <= radiusSquared + kGeometryEps;
+            <= toleranceSquared + kGeometryEps;
     }
 
     for (std::size_t i = 1; i < stroke.points.size(); ++i) {
@@ -446,7 +449,7 @@ bool Eraser::lineHitsStroke(
                 current,
                 eraserFromScreen,
                 eraserToScreen)
-            <= radiusSquared + kGeometryEps) {
+            <= toleranceSquared + kGeometryEps) {
             return true;
         }
         previous = current;

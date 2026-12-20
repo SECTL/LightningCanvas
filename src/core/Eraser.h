@@ -24,8 +24,9 @@ struct AreaEraseResult {
 //   的圆角矩形跟着指针。指针路径扫过的区域会按笔迹线段做几何裁剪：被盖住的
 //   线段真正消失，边界处补出交点；不再只是“删掉落在里面的采样点”。这样即使
 //   原笔迹采样点很稀疏，擦出的缺口也不会比黑板擦图标更大。
-// - 线擦：指针路径两侧半径 = 宽度 / 2 的范围内只要碰到笔迹的任意一段，
-//   整条笔迹都会被删除。
+// - 线擦：只把指针热点（鼠标箭头尖端）当作碰撞点；指针路径只要碰到笔迹
+//   可见墨迹（线段中心线两侧各半个笔宽）的任意一段，整条笔迹就会被删除。
+//   线擦不使用橡皮的“粗细”滑条。
 class Eraser {
 public:
     // 当前指针步骤扫过的面积擦轮廓（屏幕逻辑坐标，凸多边形）。
@@ -52,8 +53,7 @@ public:
         const Stroke& stroke,
         const Transform2D& transform,
         const Vec2& eraserFromScreen,
-        const Vec2& eraserToScreen,
-        double eraserWidthScreen);
+        const Vec2& eraserToScreen);
 };
 
 } // namespace lc::core

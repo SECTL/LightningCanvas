@@ -324,8 +324,7 @@ void CanvasController::applyEraseStep(EraseSession& session, const Vec2& toScree
                     strokes[i],
                     transform,
                     fromScreen,
-                    toScreen,
-                    session.widthScreen)) {
+                    toScreen)) {
                 command->appendOperation(i, {strokes[i]}, {});
             }
         }

@@ -126,6 +126,7 @@ void EditorToolbar::refresh() {
     if (eraserActive) {
         eraserOptions_->setMode(tool);
     }
+    eraserOptions_->setWidthEnabled(tool != core::Tool::EraserLine);
 
     undoButton_->setEnabled(canvas_->canUndo());
     redoButton_->setEnabled(canvas_->canRedo());

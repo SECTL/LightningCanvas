@@ -550,29 +550,35 @@ void testEraserLine() {
     const Transform2D identity;
     Stroke stroke = makeStroke(1, {{0.0, 0.0, 1.0f, 0}, {10.0, 0.0, 1.0f, 0}});
 
-    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 5.0}, {5.0, 9.0}, 2.0));
-    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, -5.0}, {5.0, 5.0}, 2.0));
-    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 3.0}, {5.0, 3.0}, 4.0));
-    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, 3.0}, {5.0, 3.0}, 8.0));
+    // 线擦只认指针尖端：默认笔宽 3，在 1x 下可见墨迹半径是 1.5。
+    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 5.0}, {5.0, 9.0}));
+    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, -5.0}, {5.0, 5.0}));
+    CHECK(Eraser::lineHitsStroke(stroke, identity, {5.0, 1.5}, {5.0, 1.5}));
+    CHECK(!Eraser::lineHitsStroke(stroke, identity, {5.0, 1.6}, {5.0, 1.6}));
 
-    // 指针不需要正好碰到采样点；只要碰到连接两个点的线段就算命中整条笔迹。
+    // 指针尖端不需要正好碰到采样点；只要碰到连接两个点的线段就算命中整条笔迹。
     Stroke twoPoints = makeStroke(2, {{0.0, 0.0, 1.0f, 0}, {10.0, 0.0, 1.0f, 0}});
-    CHECK(Eraser::lineHitsStroke(twoPoints, identity, {5.0, -5.0}, {5.0, 5.0}, 0.5));
+    CHECK(Eraser::lineHitsStroke(twoPoints, identity, {5.0, -5.0}, {5.0, 5.0}));
 
     Stroke dot = makeStroke(3, {{5.0, 0.0, 1.0f, 0}});
-    CHECK(Eraser::lineHitsStroke(dot, identity, {5.0, 2.0}, {5.0, 4.0}, 4.0));
-    CHECK(!Eraser::lineHitsStroke(dot, identity, {5.0, 2.0}, {5.0, 4.0}, 2.0));
+    CHECK(!Eraser::lineHitsStroke(dot, identity, {5.0, 2.0}, {5.0, 4.0}));
+    CHECK(Eraser::lineHitsStroke(dot, identity, {5.0, 1.4}, {5.0, 1.4}));
+    CHECK(!Eraser::lineHitsStroke(dot, identity, {5.0, 1.6}, {5.0, 1.6}));
 
     Transform2D zoomed;
     CHECK(zoomed.zoomAt({0.0, 0.0}, 2.0));
     Stroke scaledDot = makeStroke(4, {{5.0, 0.0, 1.0f, 0}});
-    CHECK(Eraser::lineHitsStroke(scaledDot, zoomed, {10.0, 0.0}, {10.0, 0.0}, 2.0));
-    CHECK(!Eraser::lineHitsStroke(scaledDot, zoomed, {5.0, 0.0}, {5.0, 0.0}, 2.0));
+    CHECK(Eraser::lineHitsStroke(scaledDot, zoomed, {10.0, 0.0}, {10.0, 0.0}));
+    CHECK(Eraser::lineHitsStroke(scaledDot, zoomed, {12.5, 0.0}, {12.5, 0.0}));
+    CHECK(!Eraser::lineHitsStroke(scaledDot, zoomed, {13.5, 0.0}, {13.5, 0.0}));
+    CHECK(!Eraser::lineHitsStroke(scaledDot, zoomed, {5.0, 0.0}, {5.0, 0.0}));
 
     Transform2D rotated;
     CHECK(rotated.rotateAt({0.0, 0.0}, std::numbers::pi / 2.0));
-    CHECK(Eraser::lineHitsStroke(stroke, rotated, {0.0, 5.0}, {0.0, 5.0}, 2.0));
-    CHECK(!Eraser::lineHitsStroke(stroke, rotated, {5.0, 5.0}, {5.0, 5.0}, 2.0));
+    CHECK(Eraser::lineHitsStroke(stroke, rotated, {0.0, 5.0}, {0.0, 5.0}));
+    CHECK(Eraser::lineHitsStroke(stroke, rotated, {1.4, 5.0}, {1.4, 5.0}));
+    CHECK(!Eraser::lineHitsStroke(stroke, rotated, {1.6, 5.0}, {1.6, 5.0}));
+    CHECK(!Eraser::lineHitsStroke(stroke, rotated, {5.0, 5.0}, {5.0, 5.0}));
 }
 
 void testTwoFingerGesture() {
@@ -1029,10 +1035,14 @@ void testControllerEraserAndHistory() {
     CHECK(controller.redo());
     CHECK(controller.document().strokes().size() == 3);
 
-    // 线擦：宽 20 的指针路径在 y=205 横穿 B；虽然没碰到采样点，
-    // 但碰到 B 的线段，所以整条 B 删除，A 的两段保留。
+    // 线擦只用普通鼠标指针的尖端，且不受“橡皮粗细”影响：
+    // 先把粗细故意开到 200，让指针在 B 左侧 10px 处滑过，不应该命中。
     controller.setTool(Tool::EraserLine);
-    controller.setEraserWidthScreen(20.0);
+    controller.setEraserWidthScreen(200.0);
+    dragMouse(controller, {480.0, 205.0}, {490.0, 205.0}, 2.0);
+    CHECK(controller.document().strokes().size() == 3);
+
+    // 指针尖端横穿 B（不碰到采样点，只碰到连接点的线段）时，整条 B 删除。
     dragMouse(controller, {480.0, 205.0}, {520.0, 205.0}, 3.0);
     CHECK(controller.document().strokes().size() == 2);
     for (const Stroke& stroke : controller.document().strokes()) {

@@ -80,7 +80,7 @@ void CanvasWidget::setTool(core::Tool tool) {
 
 void CanvasWidget::setEraserWidthScreen(double width) {
     controller_.setEraserWidthScreen(width);
-    if (core::isEraserTool(controller_.tool())) {
+    if (controller_.tool() == core::Tool::EraserArea) {
         update();
     }
 }
@@ -119,10 +119,11 @@ void CanvasWidget::notifyStateChanged() {
 }
 
 void CanvasWidget::updateMouseCursor() {
-    if (core::isEraserTool(controller_.tool())) {
-        // 橡皮不显示系统箭头，由 drawEraserPreview() 画矩形/圆形黑板擦。
+    if (controller_.tool() == core::Tool::EraserArea) {
+        // 面积擦隐藏系统箭头，由 drawEraserPreview() 绘制黑板擦图片。
         setCursor(Qt::BlankCursor);
     } else {
+        // 画笔和线擦使用普通系统指针；线擦的热点就是箭头尖端。
         unsetCursor();
     }
 }
@@ -234,9 +235,10 @@ void CanvasWidget::paintEvent(QPaintEvent*) {
 
     renderer_->endFrame();
 
-    if (core::isEraserTool(controller_.tool())) {
+    if (controller_.tool() == core::Tool::EraserArea) {
         drawEraserPreview();
-    } else if (controller_.document().strokes().empty()
+    } else if (controller_.tool() == core::Tool::Pen
+               && controller_.document().strokes().empty()
                && controller_.activeStrokes().empty()
                && !controller_.isTouchGestureActive()) {
         // 首次落笔前显示操作提示；开始书写后收起，避免遮挡演示内容。
@@ -276,7 +278,7 @@ void CanvasWidget::drawHintOverlay() {
 }
 
 void CanvasWidget::drawEraserPreview() {
-    if (!hoverValid_ || !core::isEraserTool(controller_.tool())) {
+    if (!hoverValid_ || controller_.tool() != core::Tool::EraserArea) {
         return;
     }
 
@@ -284,31 +286,19 @@ void CanvasWidget::drawEraserPreview() {
     painter.setRenderHint(QPainter::Antialiasing, true);
 
     const double width = std::max(1.0, controller_.eraserWidthScreen());
-
-    if (controller_.tool() == core::Tool::EraserArea) {
-        const double height = width * core::kAreaEraserHeightOverWidth;
-        const QRectF target(
-            hoverPosition_.x() - width * 0.5,
-            hoverPosition_.y() - height * 0.5,
-            width,
-            height);
-        if (eraserArt_ && eraserArt_->isValid()) {
-            eraserArt_->render(&painter, target);
-        } else {
-            // 资源缺失时的兜底：至少还能看出橡皮宽度。
-            painter.setPen(QPen(QColor(205, 205, 205, 220), 1.0));
-            painter.setBrush(QColor(242, 238, 235));
-            painter.drawRoundedRect(target, width * 0.1, width * 0.1);
-        }
+    const double height = width * core::kAreaEraserHeightOverWidth;
+    const QRectF target(
+        hoverPosition_.x() - width * 0.5,
+        hoverPosition_.y() - height * 0.5,
+        width,
+        height);
+    if (eraserArt_ && eraserArt_->isValid()) {
+        eraserArt_->render(&painter, target);
     } else {
-        const QRectF circle(
-            hoverPosition_.x() - width * 0.5,
-            hoverPosition_.y() - width * 0.5,
-            width,
-            width);
-        painter.setPen(QPen(QColor(55, 55, 55, 210), 1.2));
-        painter.setBrush(QColor(120, 120, 120, 45));
-        painter.drawEllipse(circle);
+        // 资源缺失时的兜底：至少还能看出橡皮宽度。
+        painter.setPen(QPen(QColor(205, 205, 205, 220), 1.0));
+        painter.setBrush(QColor(242, 238, 235));
+        painter.drawRoundedRect(target, width * 0.1, width * 0.1);
     }
 }
 
@@ -320,7 +310,7 @@ void CanvasWidget::resizeEvent(QResizeEvent* event) {
 void CanvasWidget::leaveEvent(QEvent* event) {
     hoverValid_ = false;
     QWidget::leaveEvent(event);
-    if (core::isEraserTool(controller_.tool())) {
+    if (controller_.tool() == core::Tool::EraserArea) {
         update();
     }
 }
@@ -380,7 +370,7 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
-    if (core::isEraserTool(controller_.tool())) {
+    if (controller_.tool() == core::Tool::EraserArea) {
         update();
     }
     event->ignore();

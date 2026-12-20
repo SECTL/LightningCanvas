@@ -32,14 +32,19 @@ public:
     void setMode(core::Tool mode);
 
     void setClearEnabled(bool enabled);
+    // 线擦只认指针尖端的命中，不使用擦除粗细；切入线擦时把粗细控件置灰。
+    void setWidthEnabled(bool enabled);
 
     std::function<void(int)> onWidthChanged;
     std::function<void(core::Tool)> onModeSelected;
     std::function<void()> onClearRequested;
 
 private:
+    QLabel* widthLabel_ = nullptr;
     QSlider* widthSlider_ = nullptr;
     QLabel* widthValue_ = nullptr;
+    QPushButton* minusButton_ = nullptr;
+    QPushButton* plusButton_ = nullptr;
     QCheckBox* areaCheck_ = nullptr;
     QCheckBox* lineCheck_ = nullptr;
     QButtonGroup* modeGroup_ = nullptr;
