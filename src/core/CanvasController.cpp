@@ -300,14 +300,16 @@ void CanvasController::applyEraseStep(EraseSession& session, const Vec2& toScree
     const Transform2D& transform = viewport_.transform();
 
     if (session.tool == Tool::EraserArea) {
+        const std::vector<Vec2> sweep = Eraser::areaSweepPolygon(
+            fromScreen,
+            toScreen,
+            session.widthScreen);
         // 从后往前处理，保证多笔同时受影响时记录的 index 不会互相挪位。
         for (std::size_t i = strokes.size(); i-- > 0;) {
             AreaEraseResult result = Eraser::eraseArea(
                 strokes[i],
                 transform,
-                fromScreen,
-                toScreen,
-                session.widthScreen);
+                sweep);
             if (!result.changed) {
                 continue;
             }

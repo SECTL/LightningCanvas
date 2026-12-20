@@ -416,16 +416,17 @@ void testEraserArea() {
     CHECK(single.changed);
     CHECK(single.pieces.size() == 2);
     CHECK(single.pieces[0].id == 0);
-    CHECK(single.pieces[0].points.size() == 4);
+    CHECK(single.pieces[0].points.size() == 5);
     CHECK(nearValue(single.pieces[0].points.front().x, 0.0));
-    CHECK(nearValue(single.pieces[0].points.back().x, 3.0));
-    CHECK(nearValue(single.pieces[1].points.front().x, 7.0));
+    CHECK(nearValue(single.pieces[0].points.back().x, 4.0));
+    CHECK(single.pieces[1].points.size() == 5);
+    CHECK(nearValue(single.pieces[1].points.front().x, 6.0));
     CHECK(nearValue(single.pieces[1].points.back().x, 10.0));
     CHECK(single.pieces[0].layerId == 2);
     CHECK(single.pieces[0].startTimeMs == 42);
     CHECK(nearValue(single.pieces[0].brush.width, 2.0));
     CHECK(nearValue(single.pieces[0].bbox.minX, -2.0));
-    CHECK(nearValue(single.pieces[0].bbox.maxX, 5.0));
+    CHECK(nearValue(single.pieces[0].bbox.maxX, 6.0));
 
     const AreaEraseResult untouched = Eraser::eraseArea(
         stroke,
@@ -455,7 +456,41 @@ void testEraserArea() {
         2.0);
     CHECK(!portraitOutside.changed);
 
-    // 矩形扫过 x=8..30：x=7 的点也因边界相碰被擦掉，只剩 0..6。
+    // 图标四角是圆角：旧矩形会擦到的 (0.98, 1.46) 在圆角外的空白处，不应命中。
+    const AreaEraseResult roundedCornerOutside = Eraser::eraseArea(
+        makeStroke(22, {{0.98, 1.46, 1.0f, 0}}),
+        identity,
+        {0.0, 0.0},
+        {0.0, 0.0},
+        2.0);
+    CHECK(!roundedCornerOutside.changed);
+
+    const AreaEraseResult roundedCornerInside = Eraser::eraseArea(
+        makeStroke(23, {{0.8, 1.3, 1.0f, 0}}),
+        identity,
+        {0.0, 0.0},
+        {0.0, 0.0},
+        2.0);
+    CHECK(roundedCornerInside.changed);
+
+    // 只有两个采样点的稀疏笔迹：几何裁剪仍然要在 x=4/6 处切断，
+    // 而不是因为原采样点都不在擦除范围内就整条留下。
+    const AreaEraseResult sparse = Eraser::eraseArea(
+        makeStroke(24, {{0.0, 0.0, 1.0f, 0}, {10.0, 0.0, 1.0f, 100}}),
+        identity,
+        {5.0, 0.0},
+        {5.0, 0.0},
+        2.0);
+    CHECK(sparse.changed);
+    CHECK(sparse.pieces.size() == 2);
+    if (sparse.pieces.size() == 2) {
+        CHECK(sparse.pieces[0].points.size() == 2);
+        CHECK(nearValue(sparse.pieces[0].points.back().x, 4.0));
+        CHECK(sparse.pieces[1].points.size() == 2);
+        CHECK(nearValue(sparse.pieces[1].points.front().x, 6.0));
+    }
+
+    // 擦除区域扫过 x=7..31，笔迹只保留 x=0..7 这一段。
     const AreaEraseResult swept = Eraser::eraseArea(
         stroke,
         identity,
@@ -464,8 +499,8 @@ void testEraserArea() {
         2.0);
     CHECK(swept.changed);
     CHECK(swept.pieces.size() == 1);
-    CHECK(swept.pieces[0].points.size() == 7);
-    CHECK(nearValue(swept.pieces[0].points.back().x, 6.0));
+    CHECK(swept.pieces[0].points.size() == 8);
+    CHECK(nearValue(swept.pieces[0].points.back().x, 7.0));
 
     // 橡皮宽度和命中判定在屏幕空间：放大 2 倍后，同一个屏幕大小的橡皮
     // 只覆盖更少的内容点（内容 0、1、2 -> 屏幕 0、2、4，只擦掉内容 1）。
@@ -482,10 +517,12 @@ void testEraserArea() {
         2.0);
     CHECK(scaled.changed);
     CHECK(scaled.pieces.size() == 2);
-    CHECK(scaled.pieces[0].points.size() == 1);
-    CHECK(scaled.pieces[1].points.size() == 1);
+    CHECK(scaled.pieces[0].points.size() == 2);
+    CHECK(scaled.pieces[1].points.size() == 2);
     CHECK(nearValue(scaled.pieces[0].points.front().x, 0.0));
-    CHECK(nearValue(scaled.pieces[1].points.front().x, 2.0));
+    CHECK(nearValue(scaled.pieces[0].points.back().x, 0.5));
+    CHECK(nearValue(scaled.pieces[1].points.front().x, 1.5));
+    CHECK(nearValue(scaled.pieces[1].points.back().x, 2.0));
 
     // 旋转 90° 后：内容 (0,0)、(1,0)、(2,0) 映射到屏幕 (0,0)、(0,1)、(0,2)，
     // 屏幕上的矩形仍然保持屏幕方向，只擦掉中间那个点。
@@ -500,8 +537,12 @@ void testEraserArea() {
     CHECK(rotatedResult.changed);
     CHECK(rotatedResult.pieces.size() == 2);
     if (rotatedResult.pieces.size() == 2) {
+        CHECK(rotatedResult.pieces[0].points.size() == 2);
+        CHECK(rotatedResult.pieces[1].points.size() == 2);
         CHECK(nearValue(rotatedResult.pieces[0].points.front().x, 0.0));
-        CHECK(nearValue(rotatedResult.pieces[1].points.front().x, 2.0));
+        CHECK(nearValue(rotatedResult.pieces[0].points.back().x, 0.263158, 1e-5));
+        CHECK(nearValue(rotatedResult.pieces[1].points.front().x, 1.736842, 1e-5));
+        CHECK(nearValue(rotatedResult.pieces[1].points.back().x, 2.0));
     }
 }
 
@@ -964,18 +1005,19 @@ void testControllerEraserAndHistory() {
     CHECK(controller.document().strokes().size() == 2);
 
     // 面积擦：宽 20 的矩形从 (200,100) 拖到 (220,100)，
-    // 把 A 的 x=190..230 这些点擦掉，断成两笔；B 保留。
+    // 扫过 x=190..230，把 A 在这段里的线段裁掉，断成 x=100..190 和
+    // x=230..300 两笔；B 保留。
     controller.setTool(Tool::EraserArea);
     controller.setEraserWidthScreen(20.0);
     dragMouse(controller, {200.0, 100.0}, {220.0, 100.0}, 2.0);
 
     CHECK(controller.document().strokes().size() == 3);
     const auto& split = controller.document().strokes();
-    CHECK(split[0].points.size() == 9);
+    CHECK(split[0].points.size() == 10);
     CHECK(nearValue(split[0].points.front().x, 100.0));
-    CHECK(nearValue(split[0].points.back().x, 180.0));
-    CHECK(split[1].points.size() == 7);
-    CHECK(nearValue(split[1].points.front().x, 240.0));
+    CHECK(nearValue(split[0].points.back().x, 190.0));
+    CHECK(split[1].points.size() == 8);
+    CHECK(nearValue(split[1].points.front().x, 230.0));
     CHECK(nearValue(split[1].points.back().x, 300.0));
     CHECK(split[2].points.size() == 21);
 
