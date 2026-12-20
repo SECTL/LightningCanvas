@@ -14,8 +14,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-# 只有 UI 适配层需要 Qt Widgets；core/render/platform/i18n 目标都不链接 Qt。
-find_package(Qt6 6.9.3 REQUIRED COMPONENTS Widgets)
+# 只有 UI 适配层需要 Qt Widgets / Qt SVG；core/render/platform/i18n 目标都不链接 Qt。
+find_package(Qt6 6.9.3 REQUIRED COMPONENTS Widgets Svg)
 
 add_subdirectory(src/i18n)
 add_subdirectory(src/core)

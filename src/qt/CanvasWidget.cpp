@@ -1,5 +1,6 @@
 #include "qt/CanvasWidget.h"
 
+#include "core/Eraser.h"
 #include "qt/QtCanvasRenderer.h"
 #include "qt/QtI18n.h"
 
@@ -14,6 +15,7 @@
 #include <QPen>
 #include <QPaintEvent>
 #include <QResizeEvent>
+#include <QSvgRenderer>
 #include <QTouchEvent>
 #include <QWheelEvent>
 
@@ -64,6 +66,7 @@ CanvasWidget::CanvasWidget(QWidget* parent)
 
     clock_.start();
     inertiaClock_.start();
+    eraserArt_ = std::make_unique<QSvgRenderer>(QStringLiteral(":/assets/eraser.svg"));
 }
 
 CanvasWidget::~CanvasWidget() = default;
@@ -281,18 +284,31 @@ void CanvasWidget::drawEraserPreview() {
     painter.setRenderHint(QPainter::Antialiasing, true);
 
     const double width = std::max(1.0, controller_.eraserWidthScreen());
-    const QRectF rect(
-        hoverPosition_.x() - width * 0.5,
-        hoverPosition_.y() - width * 0.5,
-        width,
-        width);
-    painter.setPen(QPen(QColor(55, 55, 55, 210), 1.2));
-    painter.setBrush(QColor(120, 120, 120, 45));
 
     if (controller_.tool() == core::Tool::EraserArea) {
-        painter.drawRect(rect);
+        const double height = width * core::kAreaEraserHeightOverWidth;
+        const QRectF target(
+            hoverPosition_.x() - width * 0.5,
+            hoverPosition_.y() - height * 0.5,
+            width,
+            height);
+        if (eraserArt_ && eraserArt_->isValid()) {
+            eraserArt_->render(&painter, target);
+        } else {
+            // 资源缺失时的兜底：至少还能看出橡皮宽度。
+            painter.setPen(QPen(QColor(205, 205, 205, 220), 1.0));
+            painter.setBrush(QColor(242, 238, 235));
+            painter.drawRoundedRect(target, width * 0.1, width * 0.1);
+        }
     } else {
-        painter.drawEllipse(rect);
+        const QRectF circle(
+            hoverPosition_.x() - width * 0.5,
+            hoverPosition_.y() - width * 0.5,
+            width,
+            width);
+        painter.setPen(QPen(QColor(55, 55, 55, 210), 1.2));
+        painter.setBrush(QColor(120, 120, 120, 45));
+        painter.drawEllipse(circle);
     }
 }
 

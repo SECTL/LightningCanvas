@@ -436,6 +436,25 @@ void testEraserArea() {
     CHECK(!untouched.changed);
     CHECK(untouched.pieces.empty());
 
+    // 黑板擦图片是竖长矩形（38 x 56）：粗细 = 2 时，高度方向能碰到 y = 1.2，
+    // 但碰不到 y = 1.6；旧的正方形足迹（半高 1）会漏掉 y = 1.2。
+    const AreaEraseResult portraitInside = Eraser::eraseArea(
+        makeStroke(20, {{0.0, 1.2, 1.0f, 0}}),
+        identity,
+        {0.0, 0.0},
+        {0.0, 0.0},
+        2.0);
+    CHECK(portraitInside.changed);
+    CHECK(portraitInside.pieces.empty());
+
+    const AreaEraseResult portraitOutside = Eraser::eraseArea(
+        makeStroke(21, {{0.0, 1.6, 1.0f, 0}}),
+        identity,
+        {0.0, 0.0},
+        {0.0, 0.0},
+        2.0);
+    CHECK(!portraitOutside.changed);
+
     // 矩形扫过 x=8..30：x=7 的点也因边界相碰被擦掉，只剩 0..6。
     const AreaEraseResult swept = Eraser::eraseArea(
         stroke,

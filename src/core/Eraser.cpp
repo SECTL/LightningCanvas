@@ -139,19 +139,20 @@ AreaEraseResult Eraser::eraseArea(
         return result;
     }
 
-    const double halfSize = std::max(0.0, eraserWidthScreen) * 0.5;
+    const double halfWidth = std::max(0.0, eraserWidthScreen) * 0.5;
+    const double halfHeight = halfWidth * kAreaEraserHeightOverWidth;
     std::vector<char> removed(stroke.points.size(), 0);
     bool anyRemoved = false;
 
     for (std::size_t i = 0; i < stroke.points.size(); ++i) {
         const Vec2 screenPoint = toScreen(transform, stroke.points[i]);
-        const Bounds square{
-            screenPoint.x - halfSize,
-            screenPoint.y - halfSize,
-            screenPoint.x + halfSize,
-            screenPoint.y + halfSize,
+        const Bounds rectangle{
+            screenPoint.x - halfWidth,
+            screenPoint.y - halfHeight,
+            screenPoint.x + halfWidth,
+            screenPoint.y + halfHeight,
         };
-        if (segmentIntersectsRect(eraserFromScreen, eraserToScreen, square)) {
+        if (segmentIntersectsRect(eraserFromScreen, eraserToScreen, rectangle)) {
             removed[i] = 1;
             anyRemoved = true;
         }

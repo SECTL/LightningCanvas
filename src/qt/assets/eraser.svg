@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="38" height="56" viewBox="0 0 38 56">
+  <!-- 黑板擦主体：浅米色圆角矩形 + 1px 灰边 -->
+  <rect x="0.5" y="0.5" width="37" height="55" rx="4"
+        fill="#F2EEEB" stroke="#CDCDCD" stroke-width="1"/>
+  <!-- 两条凹槽 -->
+  <rect x="12" y="17" width="5" height="22" rx="2.5"
+        fill="#D1CFCD" stroke="#6F6F6F" stroke-opacity="0.25" stroke-width="1"/>
+  <rect x="21" y="17" width="5" height="22" rx="2.5"
+        fill="#D1CFCD" stroke="#6F6F6F" stroke-opacity="0.25" stroke-width="1"/>
+</svg>

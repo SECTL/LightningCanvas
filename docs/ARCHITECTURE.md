@@ -21,7 +21,8 @@ app/         组装：创建 QApplication 和主窗口
 编译期依赖规则：
 
 - `render`、`platform` 依赖 `core`；
-- `qt` 依赖 `core`、`render`、`platform`、`i18n` 和 Qt Widgets；
+- `qt` 依赖 `core`、`render`、`platform`、`i18n`、Qt Widgets 和 Qt SVG
+  （Qt SVG 只用于渲染橡皮的矢量指针资源）；
 - `i18n` 独立；
 - **`core/` 不依赖 Qt、不依赖 Win32 API，只使用 C++ 标准库。**
 - **`render/` 的接口不包含 Qt 类型。** Qt 实现放在 `qt/`。
@@ -32,7 +33,7 @@ app/         组装：创建 QApplication 和主窗口
 | `lc_render` | `src/render/` | 否（接口目标） |
 | `lc_platform` | `src/platform/` | 否（接口目标） |
 | `lc_i18n` | `src/i18n/` | 否 |
-| `lc_qt` | `src/qt/` | 是，仅 `Qt6::Widgets` |
+| `lc_qt` | `src/qt/` | 是，`Qt6::Widgets` + `Qt6::Svg` |
 | `LightningCanvas` | `src/app/` | 通过 `lc_qt` 间接使用 |
 | `lc_core_tests` | `tests/` | 否 |
 
@@ -104,8 +105,9 @@ app/         组装：创建 QApplication 和主窗口
 （屏幕逻辑像素），不会因为放大画布把黑板擦一起放大。
 
 - **面积擦** `Eraser::eraseArea`：
-  - 矩形是边长等于 `粗细` 的正方形，中心沿指针路径移动；
-  - 对每个采样点，判断“以该点为中心、半径 `粗细 / 2` 的屏幕方形”是否和
+  - 矩形宽 = `粗细`，高 = `粗细 × 56/38`（与 ICC-CE 黑板擦图片资源同比例），
+    中心沿指针路径移动；比例常量是 `core::kAreaEraserHeightOverWidth`；
+  - 对每个采样点，判断“以该点为中心、同样的宽高比例”的屏幕矩形是否和
     这一小段指针路径相交；等价于连续移动的黑板擦扫过的区域；
   - 被移除的点如果形成多个连续段，就生成多条新笔迹（保留原来的
     layer / brush / startTimeMs，重算 bbox，id 由调用方重新分配）；
@@ -118,7 +120,10 @@ app/         组装：创建 QApplication 和主窗口
 
 命中宽度的视觉反馈：
 
-- 面积擦使用正方形轮廓（矩形黑板擦），线擦使用圆形轮廓；
+- 面积擦的鼠标指针直接渲染 `src/qt/assets/eraser.svg`（ICC-CE 黑板擦资源），
+  由 `src/app/resources.qrc` 嵌入可执行文件，再用 `QSvgRenderer` 画到鼠标位置；
+  目标的宽高与 `Eraser::eraseArea` 的命中矩形一致；
+- 线擦仍使用圆形轮廓，表示它半径 `粗细 / 2` 的命中范围；
 - 鼠标在橡皮模式下隐藏系统箭头，由 `CanvasWidget::drawEraserPreview()` 在
   鼠标悬停位置绘制预览，因此预览尺寸与真实命中形状一致；
 - 触屏没有悬停预览，只有单指 / 双指操作本身。
@@ -245,8 +250,9 @@ tile 大小是 256（`core::kTileSize`）：
 已知取舍：
 
 - 阶段 2 的工具条在窗口顶部，只是临时测试入口；正式底部浮动工具栏在阶段 3 实现；
-- 面积擦足迹是正方形（矩形特例），边长就是“粗细”；如果以后需要长条黑板擦，
-  需要给宽度 / 高度分别建模；
+- 面积擦足迹的宽高比固定为所提供黑板擦图片的 38:56；“粗细”控制宽度，高度按比例推导。
+  如果以后更换图片比例或需要独立控制宽高，需要同时改资源和
+  `kAreaEraserHeightOverWidth`；
 - 面积擦只删采样点，不做线段裁剪；采样点稀疏时，矩形在两个点之间可能看起来
   没有擦干净，这是按“碰到哪些点擦哪些点”的数据要求实现的；
 - 橡皮宽度按屏幕像素计算，放大时黑板擦本身不会变大；触屏橡皮没有悬停预览；

@@ -23,4 +23,6 @@ target_link_libraries(lc_qt
         lc::render
         lc::platform
         lc::i18n
+    PRIVATE
+        Qt6::Svg
 )

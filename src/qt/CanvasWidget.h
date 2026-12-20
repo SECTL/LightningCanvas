@@ -17,6 +17,7 @@ class QMouseEvent;
 class QPainter;
 class QPaintEvent;
 class QResizeEvent;
+class QSvgRenderer;
 class QTouchEvent;
 class QWheelEvent;
 
@@ -71,6 +72,7 @@ private:
 
     core::CanvasController controller_;
     std::unique_ptr<render::ICanvasRenderer> renderer_;
+    std::unique_ptr<QSvgRenderer> eraserArt_;
 
     QTimer inertiaTimer_;
     QElapsedTimer clock_;

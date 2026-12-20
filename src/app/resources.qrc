@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="assets/eraser.svg">../qt/assets/eraser.svg</file>
+  </qresource>
+</RCC>
