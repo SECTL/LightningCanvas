@@ -12,6 +12,7 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLayout>
@@ -19,6 +20,7 @@
 #include <QMouseEvent>
 #include <QScreen>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QTimer>
@@ -75,7 +77,7 @@ QToolButton* FloatingToolbar::makeButton(
     button->setText(text);
     button->setObjectName(objectName);
     button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    button->setIconSize(QSize(22, 22));
+    button->setIconSize(QSize(26, 26));
     button->setCheckable(checkable);
     button->setAutoRaise(true);
     button->setFocusPolicy(Qt::NoFocus);
@@ -92,7 +94,7 @@ QToolButton* FloatingToolbar::makePageButton(
     const QString& objectName,
     const QString& tooltip,
     bool previous) {
-    auto* button = new QToolButton(card_);
+    auto* button = new QToolButton(pageCard_);
     button->setObjectName(objectName);
     button->setIcon(makeIcon(
         previous ? ToolIcon::Previous : ToolIcon::Next,
@@ -187,63 +189,9 @@ void FloatingToolbar::buildUi() {
         }
     };
 
-    extrasHost_ = new QWidget(upperSection_);
-    extrasHost_->setObjectName(QStringLiteral("whiteboardExtras"));
-    auto* extrasLayout = new QVBoxLayout(extrasHost_);
-    extrasLayout->setContentsMargins(0, 0, 0, 0);
-    extrasLayout->setSpacing(3);
-
-    pageRow_ = new QWidget(extrasHost_);
-    pageRow_->setObjectName(QStringLiteral("pageRow"));
-    auto* pageLayout = new QHBoxLayout(pageRow_);
-    pageLayout->setContentsMargins(0, 0, 0, 0);
-    pageLayout->setSpacing(4);
-    previousPageButton_ = makePageButton(
-        QStringLiteral("pagePreviousButton"),
-        uiText(i18n::Key::PagePrevious),
-        true);
-    nextPageButton_ = makePageButton(
-        QStringLiteral("pageNextButton"),
-        uiText(i18n::Key::PageNextNew),
-        false);
-    pageButton_ = new QToolButton(pageRow_);
-    pageButton_->setObjectName(QStringLiteral("pageLabelButton"));
-    pageButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    pageButton_->setAutoRaise(true);
-    pageButton_->setFocusPolicy(Qt::NoFocus);
-    pageButton_->setCursor(Qt::PointingHandCursor);
-    pageButton_->setToolTip(uiText(i18n::Key::PageSelect));
-    pageLayout->addStretch(1);
-    pageLayout->addWidget(previousPageButton_);
-    pageLayout->addWidget(pageButton_);
-    pageLayout->addWidget(nextPageButton_);
-    pageLayout->addStretch(1);
-
-    auto* modeRow = new QWidget(extrasHost_);
-    auto* modeLayout = new QHBoxLayout(modeRow);
-    modeLayout->setContentsMargins(0, 0, 0, 0);
-    modeLayout->setSpacing(8);
-    singlePageLabel_ = new QLabel(uiText(i18n::Key::ModeSinglePage), modeRow);
-    multiPageLabel_ = new QLabel(uiText(i18n::Key::ModeMultiPage), modeRow);
-    modeSlider_ = new QSlider(Qt::Horizontal, modeRow);
-    modeSlider_->setObjectName(QStringLiteral("canvasModeSlider"));
-    modeSlider_->setRange(0, 1);
-    modeSlider_->setSingleStep(1);
-    modeSlider_->setPageStep(1);
-    modeSlider_->setFocusPolicy(Qt::NoFocus);
-    modeSlider_->setMinimumWidth(140);
-    modeSlider_->setMaximumWidth(220);
-    modeLayout->addStretch(1);
-    modeLayout->addWidget(singlePageLabel_);
-    modeLayout->addWidget(modeSlider_);
-    modeLayout->addWidget(multiPageLabel_);
-    modeLayout->addStretch(1);
-
-    extrasLayout->addWidget(pageRow_);
-    extrasLayout->addWidget(modeRow);
+    buildAuxiliaryWindows();
 
     upperLayout->addWidget(optionsHost);
-    upperLayout->addWidget(extrasHost_);
     cardLayout->addWidget(upperSection_);
 
     sectionDivider_ = new QFrame(card_);
@@ -471,9 +419,87 @@ void FloatingToolbar::buildUi() {
     });
 }
 
+void FloatingToolbar::buildAuxiliaryWindows() {
+    auto createWindow = [this](const QString& objectName) {
+        auto* window = new QWidget(this);
+        window->setObjectName(objectName);
+        window->setWindowFlags(
+            Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        window->setAttribute(Qt::WA_TranslucentBackground, true);
+        window->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        window->setWindowTitle(uiText(i18n::Key::MainWindowTitle));
+        window->setWindowIcon(appIcon());
+        window->setFocusPolicy(Qt::NoFocus);
+        return window;
+    };
+    auto createCard = [](QWidget* window, const QString& objectName) {
+        auto* root = new QVBoxLayout(window);
+        root->setContentsMargins(0, 0, 0, 0);
+        root->setSpacing(0);
+        auto* card = new QFrame(window);
+        card->setObjectName(objectName);
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        root->addWidget(card);
+        return card;
+    };
+
+    // 白板模式切换：左下角独立窗口。
+    modeWindow_ = createWindow(QStringLiteral("modeWindow"));
+    modeCard_ = createCard(modeWindow_, QStringLiteral("modeCard"));
+    auto* modeLayout = new QHBoxLayout(modeCard_);
+    modeLayout->setContentsMargins(10, 7, 10, 7);
+    modeLayout->setSpacing(6);
+    modeCard_->setMinimumHeight(48);
+    singlePageLabel_ = new QLabel(uiText(i18n::Key::ModeSinglePage), modeCard_);
+    singlePageLabel_->setObjectName(QStringLiteral("singlePageModeLabel"));
+    multiPageLabel_ = new QLabel(uiText(i18n::Key::ModeMultiPage), modeCard_);
+    multiPageLabel_->setObjectName(QStringLiteral("multiPageModeLabel"));
+    modeSlider_ = new QSlider(Qt::Horizontal, modeCard_);
+    modeSlider_->setObjectName(QStringLiteral("canvasModeSlider"));
+    modeSlider_->setRange(0, 1);
+    modeSlider_->setSingleStep(1);
+    modeSlider_->setPageStep(1);
+    modeSlider_->setFocusPolicy(Qt::NoFocus);
+    modeSlider_->setMinimumWidth(110);
+    modeSlider_->setMaximumWidth(180);
+    modeLayout->addStretch(1);
+    modeLayout->addWidget(singlePageLabel_);
+    modeLayout->addWidget(modeSlider_);
+    modeLayout->addWidget(multiPageLabel_);
+    modeLayout->addStretch(1);
+
+    // 翻页控件：右下角独立窗口；多页模式下显示。
+    pageWindow_ = createWindow(QStringLiteral("pageWindow"));
+    pageCard_ = createCard(pageWindow_, QStringLiteral("pageCard"));
+    auto* pageLayout = new QHBoxLayout(pageCard_);
+    pageLayout->setContentsMargins(12, 7, 12, 7);
+    pageLayout->setSpacing(4);
+    pageCard_->setMinimumHeight(48);
+    previousPageButton_ = makePageButton(
+        QStringLiteral("pagePreviousButton"),
+        uiText(i18n::Key::PagePrevious),
+        true);
+    nextPageButton_ = makePageButton(
+        QStringLiteral("pageNextButton"),
+        uiText(i18n::Key::PageNextNew),
+        false);
+    pageButton_ = new QToolButton(pageCard_);
+    pageButton_->setObjectName(QStringLiteral("pageLabelButton"));
+    pageButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    pageButton_->setAutoRaise(true);
+    pageButton_->setFocusPolicy(Qt::NoFocus);
+    pageButton_->setCursor(Qt::PointingHandCursor);
+    pageButton_->setToolTip(uiText(i18n::Key::PageSelect));
+    pageLayout->addStretch(1);
+    pageLayout->addWidget(previousPageButton_);
+    pageLayout->addWidget(pageButton_);
+    pageLayout->addWidget(nextPageButton_);
+    pageLayout->addStretch(1);
+}
+
 void FloatingToolbar::applyStyle() {
     setStyleSheet(QStringLiteral(R"(
-        #toolbarCard {
+        #toolbarCard, #modeCard, #pageCard {
             background-color: #F8FAFC;
             border: 1px solid #D7DDE7;
             border-radius: 18px;
@@ -629,6 +655,12 @@ void FloatingToolbar::applyStyle() {
             background-color: #EEF2F7;
         }
     )"));
+    if (modeWindow_ != nullptr) {
+        modeWindow_->setStyleSheet(styleSheet());
+    }
+    if (pageWindow_ != nullptr) {
+        pageWindow_->setStyleSheet(styleSheet());
+    }
 }
 
 void FloatingToolbar::buildToolsPanel() {
@@ -653,7 +685,7 @@ void FloatingToolbar::buildToolsPanel() {
         button->setToolTip(uiText(key));
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIcon(makeIcon(icon, color));
-        button->setIconSize(QSize(22, 22));
+        button->setIconSize(QSize(26, 26));
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
         button->setCursor(Qt::PointingHandCursor);
@@ -958,8 +990,7 @@ void FloatingToolbar::updateVisibility() {
     toolsPanel_->setVisible(toolsPanelVisible_);
     upperSection_->setVisible(showUpper);
     sectionDivider_->setVisible(showUpper);
-    extrasHost_->setVisible(whiteboard && !toolsPanelVisible_);
-    pageRow_->setVisible(whiteboard && multiPage_ && !toolsPanelVisible_);
+    updateAuxiliaryWindows();
 }
 
 void FloatingToolbar::updateToolUi() {
@@ -1020,11 +1051,108 @@ void FloatingToolbar::refreshGeometry() {
 
     const QRect before = geometry();
     adjustSize();
-    if (isVisible() && before.width() > 0 && before.height() > 0) {
-        const int newX = before.x() + (before.width() - width()) / 2;
-        const int newY = before.bottom() - height() + 1;
-        move(newX, newY);
+    if (isVisible()) {
+        if (hasPositionAnchor_) {
+            QScreen* screen = QGuiApplication::primaryScreen();
+            const QRect available = screen != nullptr
+                ? screen->availableGeometry()
+                : QRect(pos(), size());
+            int newX = positionAnchorCenterX_ - width() / 2;
+            int newY = positionAnchorBottom_ - height() + 1;
+            newX = std::clamp(
+                newX,
+                available.left(),
+                std::max(available.left(), available.right() - width() + 1));
+            newY = std::clamp(
+                newY,
+                available.top(),
+                std::max(available.top(), available.bottom() - height() + 1));
+            move(newX, newY);
+            positionAnchorCenterX_ = newX + width() / 2;
+            positionAnchorBottom_ = newY + height() - 1;
+        } else if (before.width() > 0 && before.height() > 0) {
+            const int newX = before.x() + (before.width() - width()) / 2;
+            const int newY = before.bottom() - height() + 1;
+            move(newX, newY);
+        }
     }
+    positionAuxiliaryWindows();
+}
+
+void FloatingToolbar::raiseFloatingWindows() {
+    if (modeWindow_ != nullptr && modeWindow_->isVisible()) {
+        modeWindow_->raise();
+    }
+    if (pageWindow_ != nullptr && pageWindow_->isVisible()) {
+        pageWindow_->raise();
+    }
+    raise();
+}
+
+void FloatingToolbar::updateAuxiliaryWindows() {
+    if (modeWindow_ == nullptr || pageWindow_ == nullptr) {
+        return;
+    }
+    const bool whiteboard = workspaceMode_ == WorkspaceMode::Whiteboard;
+    const bool toolbarVisible = isVisible();
+    const bool showMode = toolbarVisible && whiteboard;
+    const bool showPage = showMode && multiPage_;
+    const bool modeWasVisible = modeWindow_->isVisible();
+    const bool pageWasVisible = pageWindow_->isVisible();
+
+    modeWindow_->setVisible(showMode);
+    pageWindow_->setVisible(showPage);
+    if (showMode || showPage) {
+        positionAuxiliaryWindows();
+    }
+    if (showMode && !modeWasVisible) {
+        modeWindow_->raise();
+    }
+    if (showPage && !pageWasVisible) {
+        pageWindow_->raise();
+    }
+}
+
+void FloatingToolbar::positionAuxiliaryWindows() {
+    QScreen* screen = QGuiApplication::primaryScreen();
+    if (screen == nullptr) {
+        return;
+    }
+    const QRect available = screen->availableGeometry();
+    const int margin = 10;
+    const int bottom = available.bottom() - margin + 1;
+
+    auto place = [&](QWidget* window, bool alignLeft) {
+        if (window == nullptr || !window->isVisible()) {
+            return;
+        }
+        window->adjustSize();
+        const int x = alignLeft
+            ? available.left() + margin
+            : available.right() + 1 - margin - window->width();
+        const int y = bottom - window->height();
+        const int clampedX = std::clamp(
+            x,
+            available.left(),
+            std::max(available.left(), available.right() - window->width() + 1));
+        const int clampedY = std::clamp(
+            y,
+            available.top(),
+            std::max(available.top(), available.bottom() - window->height() + 1));
+        window->move(clampedX, clampedY);
+    };
+    place(modeWindow_, true);
+    place(pageWindow_, false);
+}
+
+void FloatingToolbar::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    updateVisibility();
+}
+
+void FloatingToolbar::hideEvent(QHideEvent* event) {
+    QWidget::hideEvent(event);
+    updateAuxiliaryWindows();
 }
 
 void FloatingToolbar::placeDefault(bool whiteboardMode) {
@@ -1051,6 +1179,9 @@ void FloatingToolbar::placeDefault(bool whiteboardMode) {
     x = std::clamp(x, available.left(), std::max(available.left(), available.right() - width() + 1));
     y = std::clamp(y, available.top(), std::max(available.top(), available.bottom() - height() + 1));
     move(x, y);
+    hasPositionAnchor_ = true;
+    positionAnchorCenterX_ = x + width() / 2;
+    positionAnchorBottom_ = y + height() - 1;
 }
 
 void FloatingToolbar::showPageMenu() {
@@ -1102,6 +1233,9 @@ bool FloatingToolbar::eventFilter(QObject* watched, QEvent* event) {
 void FloatingToolbar::finishDrag() {
     dragging_ = false;
     appIconButton_->setCursor(Qt::OpenHandCursor);
+    hasPositionAnchor_ = true;
+    positionAnchorCenterX_ = x() + width() / 2;
+    positionAnchorBottom_ = y() + height() - 1;
 }
 
 } // namespace lc::qt

@@ -31,8 +31,8 @@ AppController::AppController(QObject* parent)
     : QObject(parent)
     , whiteboard_(std::make_unique<WhiteboardWindow>())
     , toolbar_(std::make_unique<FloatingToolbar>()) {
-    // 白板和工具栏都是置顶窗口。鼠标 / 触摸落进白板时，Windows 会把白板抬到
-    // 工具栏上面；因此从应用级事件过滤器里把工具栏重新抬回来。
+    // 白板、批注栏和两个白板控件窗口都是置顶窗口。鼠标 / 触摸落进白板时，
+    // Windows 会把白板抬到它们上面；因此从应用级事件过滤器里重新抬回来。
     if (qApp != nullptr) {
         qApp->installEventFilter(this);
     }
@@ -132,7 +132,7 @@ void AppController::start() {
     whiteboard_->setDesktopOverlay(false, false);
 
     toolbar_->show();
-    toolbar_->raise();
+    toolbar_->raiseFloatingWindows();
     toolbar_->placeDefault(true);
 
     if (CanvasWidget* canvas = whiteboard_->currentCanvas()) {
@@ -230,7 +230,7 @@ void AppController::setWorkspaceMode(WorkspaceMode mode) {
     applySettingsToAllPages();
     refreshToolbar();
     toolbar_->placeDefault(mode == WorkspaceMode::Whiteboard);
-    toolbar_->raise();
+    toolbar_->raiseFloatingWindows();
 }
 
 bool AppController::eventFilter(QObject* watched, QEvent* event) {
@@ -242,12 +242,12 @@ bool AppController::eventFilter(QObject* watched, QEvent* event) {
         auto* widget = qobject_cast<QWidget*>(watched);
         if (widget != nullptr
             && (widget == whiteboard_.get() || whiteboard_->isAncestorOf(widget))) {
-            toolbar_->raise();
+            toolbar_->raiseFloatingWindows();
         }
     } else if (watched == whiteboard_.get()
                && event->type() == QEvent::WindowActivate) {
-        // 白板和工具栏都是置顶窗口：白板被激活后把工具栏重新抬到它上面。
-        toolbar_->raise();
+        // 白板被激活后，把批注栏和两个独立控件窗口重新抬到它上面。
+        toolbar_->raiseFloatingWindows();
     }
     return QObject::eventFilter(watched, event);
 }
@@ -268,7 +268,7 @@ void AppController::showWhiteboardMode() {
         }
         toolbar_->placeDefault(true);
     }
-    toolbar_->raise();
+    toolbar_->raiseFloatingWindows();
 }
 
 void AppController::createTray() {
@@ -289,7 +289,7 @@ void AppController::createTray() {
             toolbar_->hide();
         } else {
             toolbar_->show();
-            toolbar_->raise();
+            toolbar_->raiseFloatingWindows();
         }
     });
 
@@ -433,7 +433,7 @@ void AppController::setLanguage(i18n::Language language) {
     i18n::setLanguage(language);
     toolbar_->retranslateUi();
     whiteboard_->retranslateUi();
-    toolbar_->raise();
+    toolbar_->raiseFloatingWindows();
     retranslateTray();
     retranslateSettings();
 }

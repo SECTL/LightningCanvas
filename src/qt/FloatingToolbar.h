@@ -13,8 +13,10 @@
 #include <vector>
 
 class QFrame;
+class QHideEvent;
 class QLabel;
 class QSlider;
+class QShowEvent;
 class QTimer;
 class QToolButton;
 
@@ -23,8 +25,9 @@ namespace lc::qt {
 class EraserOptionsWidget;
 class PenOptionsWidget;
 
-// 底部浮动的“主窗口”：下半部分是主按钮区，上半部分是当前工具选项和白板额外控件。
-// 窗口本身无边框、置顶、不在任务栏显示；按住左侧软件图标可以拖动。
+// 底部浮动的“主窗口”：下半部分是主按钮区，上半部分是当前工具选项 / 工具面板。
+// 白板模式切换和翻页是另外两个独立窗口。本窗口无边框、置顶、不在任务栏显示；
+// 按住左侧软件图标可以拖动。
 class FloatingToolbar final : public QWidget {
 public:
     explicit FloatingToolbar(QWidget* parent = nullptr);
@@ -43,6 +46,9 @@ public:
     // 按当前屏幕和模式把工具栏放到默认位置。
     // 白板模式贴近屏幕底部；桌面模式往上让出任务栏高度。
     void placeDefault(bool whiteboardMode);
+
+    // 把主窗口和两个独立控件窗口重新抬到覆盖层上方。
+    void raiseFloatingWindows();
 
     std::function<void(core::Tool)> onToolSelected;
     std::function<void()> onUndoRequested;
@@ -63,6 +69,8 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     QToolButton* makeButton(
@@ -77,8 +85,11 @@ private:
     QFrame* makeSeparator();
 
     void buildUi();
+    void buildAuxiliaryWindows();
     void applyStyle();
     void updateVisibility();
+    void updateAuxiliaryWindows();
+    void positionAuxiliaryWindows();
     void updateToolUi();
     void updateModeLabelStyles();
     void updateToolButtonIcons();
@@ -98,8 +109,10 @@ private:
 
     QFrame* card_ = nullptr;
     QWidget* upperSection_ = nullptr;
-    QWidget* extrasHost_ = nullptr;
-    QWidget* pageRow_ = nullptr;
+    QWidget* modeWindow_ = nullptr;
+    QWidget* pageWindow_ = nullptr;
+    QFrame* modeCard_ = nullptr;
+    QFrame* pageCard_ = nullptr;
     QWidget* toolsPanel_ = nullptr;
     QFrame* sectionDivider_ = nullptr;
     QLabel* singlePageLabel_ = nullptr;
@@ -141,8 +154,11 @@ private:
     bool toolsPanelVisible_ = false;
 
     bool dragging_ = false;
+    bool hasPositionAnchor_ = false;
     QPoint dragStartGlobal_;
     QPoint dragStartWindow_;
+    int positionAnchorCenterX_ = 0;
+    int positionAnchorBottom_ = 0;
 };
 
 } // namespace lc::qt
